@@ -8,7 +8,8 @@ hull packages a terminal program as a desktop app. The program runs on a pseudo-
 - Settings a program can read and change while it runs, over `hull-protocol`.
 - A bundle made from the app's own build with `addApp`.
 
-Status: **0.0.0**. CI runs its tests on x86_64 Linux and compiles it for aarch64 Linux; its window is developed on macOS.
+Status: **0.0.0**. CI runs its tests in Debug on Linux, macOS and Windows on every push, and its release tier in
+Debug, ReleaseSafe and ReleaseFast on those and on arm64 Linux and Windows; its window is developed on macOS.
 
 The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is
 `hull-protocol` alone (`.runner = false`), and asking for the runner there stops the build with that reason; CI
