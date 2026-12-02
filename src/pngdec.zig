@@ -259,11 +259,12 @@ test "a picture too large, a depth its colour does not allow, or data that infla
 }
 
 test "any bytes decode or are refused, never crash" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [4096]u8 = undefined;
             @memcpy(input[0..8], "\x89PNG\r\n\x1a\n");
-            const n = smith.sliceWithHash(input[8..], 0);
+            const n = shakedown.gen.bytesInto(case.source, input[8..]).len;
             const img = decode(std.testing.allocator, .init(input[0 .. 8 + n])) catch return;
             std.testing.allocator.free(img.rgba);
         }

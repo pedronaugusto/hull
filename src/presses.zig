@@ -79,12 +79,13 @@ test "a keys spec refused after a key it read gives back what it read" {
 }
 
 test "any keys spec parses or is refused, never crashes" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [512]u8 = undefined;
             const seed = "1.5:enter,3:ctrl+c,4:right";
             @memcpy(input[0..seed.len], seed);
-            const n = smith.sliceWithHash(input[seed.len..], 0);
+            const n = shakedown.gen.bytesInto(case.source, input[seed.len..]).len;
             const presses = parsePresses(std.testing.allocator, input[0 .. seed.len + n]) catch return;
             std.testing.allocator.free(presses);
         }

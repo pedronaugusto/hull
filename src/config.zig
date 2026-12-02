@@ -200,12 +200,13 @@ test "parse an app" {
 }
 
 test "any hull.zon parses or is refused, never crashes" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [2048:0]u8 = undefined;
             const seed = ".{ .name = \"Example\", .window = .{ .cols = 100 }, .terminal = .{ .theme = \"rose-pine\" } }";
             @memcpy(input[0..seed.len], seed);
-            const n = smith.sliceWithHash(input[seed.len..], 0);
+            const n = shakedown.gen.bytesInto(case.source, input[seed.len..]).len;
             input[seed.len + n] = 0;
             var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
             defer arena.deinit();
