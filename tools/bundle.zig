@@ -41,7 +41,7 @@ fn usage() error{Usage} {
 const Paths = struct { runner: []const u8, program: []const u8, config: []const u8, icon: ?[]const u8, out: []const u8 };
 
 fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, p: Paths) !void {
-    const mac = builtin.os.tag == .macos;
+    const mac = builtin.target.os.tag == .macos;
     const root = if (mac) try arena.print("{s}/{s}.app/Contents", .{ p.out, app.name }) else try arena.print("{s}/{s}", .{ p.out, app.name });
     const exe_dir = if (mac) try arena.print("{s}/MacOS", .{root}) else root;
     const res = if (mac) try arena.print("{s}/Resources", .{root}) else root;
@@ -49,13 +49,13 @@ fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, p: Paths) !void {
     try cwd.createDirPath(io, exe_dir);
     try cwd.createDirPath(io, try arena.print("{s}/program", .{res}));
     try cwd.copyFile(p.runner, cwd, try arena.print("{s}/{s}", .{ exe_dir, app.name }), io, .{});
-    try cwd.copyFile(p.program, cwd, try arena.print("{s}/program/{s}", .{ res, std.fs.path.basename(p.program) }), io, .{});
+    try cwd.copyFile(p.program, cwd, try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }), io, .{});
     try cwd.copyFile(p.config, cwd, try arena.print("{s}/hull.zon", .{res}), io, .{});
     if (!mac) return;
     const icon = if (p.icon) |path| try icns(io, arena, path, try arena.print("{s}/AppIcon.icns", .{res})) else false;
     try cwd.writeFile(io, .{ .sub_path = try arena.print("{s}/Info.plist", .{root}), .data = try plist(arena, app, icon) });
     // ad-hoc, so Apple silicon runs what was copied and the bundle is sealed; a release signs it properly
-    sign(io, arena, try arena.print("{s}/program/{s}", .{ res, std.fs.path.basename(p.program) }));
+    sign(io, arena, try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }));
     sign(io, arena, try arena.print("{s}/{s}.app", .{ p.out, app.name }));
 }
 
@@ -140,7 +140,7 @@ fn sign(io: Io, arena: std.mem.Allocator, path: []const u8) void {
 
 // The bundle in `out` is `name`'s: its executable, its program, its hull.zon and, on macOS, its Info.plist.
 fn check(io: Io, arena: std.mem.Allocator, out: []const u8, name: []const u8) !void {
-    const mac = builtin.os.tag == .macos;
+    const mac = builtin.target.os.tag == .macos;
     const root = if (mac) try arena.print("{s}/{s}.app/Contents", .{ out, name }) else try arena.print("{s}/{s}", .{ out, name });
     const exe = if (mac) try arena.print("{s}/MacOS/{s}", .{ root, name }) else try arena.print("{s}/{s}", .{ root, name });
     const res = if (mac) try arena.print("{s}/Resources", .{root}) else root;

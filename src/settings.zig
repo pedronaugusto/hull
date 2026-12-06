@@ -118,11 +118,11 @@ pub const Settings = struct {
     fn read(st: *Settings, io: std.Io, env: *const std.process.Environ.Map, id: []const u8) !void {
         const a = st.arena.allocator();
         const home = env.get("HOME") orelse return;
-        const dir = if (builtin.os.tag == .macos)
-            try std.fs.path.join(a, &.{ home, "Library", "Application Support", id })
+        const dir = if (builtin.target.os.tag == .macos)
+            try std.Io.Dir.path.join(a, &.{ home, "Library", "Application Support", id })
         else
-            try std.fs.path.join(a, &.{ env.get("XDG_CONFIG_HOME") orelse try std.fs.path.join(a, &.{ home, ".config" }), id });
-        st.path = try std.fs.path.join(a, &.{ dir, "hull-settings.json" });
+            try std.Io.Dir.path.join(a, &.{ env.get("XDG_CONFIG_HOME") orelse try std.Io.Dir.path.join(a, &.{ home, ".config" }), id });
+        st.path = try std.Io.Dir.path.join(a, &.{ dir, "hull-settings.json" });
         const bytes = try input.read(io, st.path.?, a, input.settings_limit);
         const saved = try @import("strand").json.parseLeaky(Saved, a, bytes, .{ .ignore_unknown_fields = true });
         if (saved.theme) |v| if (theme.byName(v) != null) {
@@ -140,7 +140,7 @@ pub const Settings = struct {
     }
 
     fn write(st: *Settings, io: std.Io, path: []const u8) !void {
-        try std.Io.Dir.cwd().createDirPath(io, std.fs.path.dirname(path).?);
+        try std.Io.Dir.cwd().createDirPath(io, std.Io.Dir.path.dirname(path).?);
         const file = try std.Io.Dir.cwd().createFile(io, path, .{});
         defer file.close(io);
         var buf: [1024]u8 = undefined;

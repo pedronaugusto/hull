@@ -75,8 +75,8 @@ pub fn main(init: std.process.Init) !void {
 
     // The app: --app, else the bundle's own, else hull's defaults.
     const exe_dir = try std.process.executableDirPathAlloc(io, arena);
-    const bundled = try std.fs.path.join(arena, &.{ exe_dir, "..", "Resources" });
-    const dir = app_dir orelse if (exists(io, try std.fs.path.join(arena, &.{ bundled, "hull.zon" }))) bundled else null;
+    const bundled = try std.Io.Dir.path.join(arena, &.{ exe_dir, "..", "Resources" });
+    const dir = app_dir orelse if (exists(io, try std.Io.Dir.path.join(arena, &.{ bundled, "hull.zon" }))) bundled else null;
     var app: config.App = if (dir) |d| try readApp(gpa, io, arena, d) else .{};
     if (theme_name) |t| app.terminal.theme = t;
     if (opacity) |o| app.terminal.background_opacity = config.clampOpacity(o);
@@ -96,23 +96,23 @@ pub fn main(init: std.process.Init) !void {
     // A bare program name is the bundle's (Contents/Resources/program),
     // or beside hull, or in the app's directory.
     var argv = try arena.dupe([]const u8, app.program);
-    if (!std.fs.path.isAbsolute(argv[0]) and std.mem.findScalar(u8, argv[0], '/') == null) {
+    if (!std.Io.Dir.path.isAbsolute(argv[0]) and std.mem.findScalar(u8, argv[0], '/') == null) {
         const places = [_][]const u8{
-            try std.fs.path.join(arena, &.{ bundled, "program", argv[0] }),
-            try std.fs.path.join(arena, &.{ exe_dir, argv[0] }),
-            if (dir) |d| try std.fs.path.join(arena, &.{ d, argv[0] }) else "",
+            try std.Io.Dir.path.join(arena, &.{ bundled, "program", argv[0] }),
+            try std.Io.Dir.path.join(arena, &.{ exe_dir, argv[0] }),
+            if (dir) |d| try std.Io.Dir.path.join(arena, &.{ d, argv[0] }) else "",
         };
         for (places) |p| if (p.len > 0 and exists(io, p)) {
-            argv[0] = try std.fs.path.resolveAlloc(arena, &.{ try std.process.currentPathAlloc(io, arena), p });
+            argv[0] = try std.Io.Dir.path.resolveAlloc(arena, &.{ try std.process.currentPathAlloc(io, arena), p });
             break;
         };
-    } else if (!std.fs.path.isAbsolute(argv[0])) {
-        argv[0] = try std.fs.path.resolveAlloc(arena, &.{ try std.process.currentPathAlloc(io, arena), argv[0] });
+    } else if (!std.Io.Dir.path.isAbsolute(argv[0])) {
+        argv[0] = try std.Io.Dir.path.resolveAlloc(arena, &.{ try std.process.currentPathAlloc(io, arena), argv[0] });
     }
     const bytes = try fontBytes(io, arena, dir, app.terminal);
     var fallback: std.ArrayList([]const u8) = .empty;
     for (app.terminal.font_fallback) |name| {
-        const path = if (std.fs.path.isAbsolute(name)) name else if (dir) |d| try std.fs.path.join(arena, &.{ d, name }) else continue;
+        const path = if (std.Io.Dir.path.isAbsolute(name)) name else if (dir) |d| try std.Io.Dir.path.join(arena, &.{ d, name }) else continue;
         const b = input.read(io, path, arena, input.font_limit) catch |err| {
             std.log.warn("{s}: {t}; drawn without it", .{ path, err });
             continue;
@@ -137,7 +137,7 @@ pub fn main(init: std.process.Init) !void {
 
 // The app in `dir`'s hull.zon; what it was refused for is logged.
 fn readApp(gpa: std.mem.Allocator, io: std.Io, arena: std.mem.Allocator, dir: []const u8) !config.App {
-    const path = try std.fs.path.join(arena, &.{ dir, "hull.zon" });
+    const path = try std.Io.Dir.path.join(arena, &.{ dir, "hull.zon" });
     const src = try input.readSource(io, path, arena, input.app_limit);
     return switch (try config.parse(gpa, arena, src)) {
         .app => |a| a,
@@ -154,7 +154,7 @@ fn fontBytes(io: std.Io, arena: std.mem.Allocator, dir: ?[]const u8, t: config.T
     const d = dir orelse return b;
     if (names[0] != null) b = .{ "", "", "", "" };
     for (names, 0..) |n, i| if (n) |name| {
-        const path = try std.fs.path.join(arena, &.{ d, name });
+        const path = try std.Io.Dir.path.join(arena, &.{ d, name });
         b[i] = try input.read(io, path, arena, input.font_limit);
     };
     for (&b) |*x| if (x.len == 0) {
@@ -165,11 +165,11 @@ fn fontBytes(io: std.Io, arena: std.mem.Allocator, dir: ?[]const u8, t: config.T
 
 // The program in an app's Resources/program, if there is one.
 fn bundledProgram(io: std.Io, arena: std.mem.Allocator, resources: []const u8) !?[]const u8 {
-    var dir = std.Io.Dir.cwd().openDir(io, try std.fs.path.join(arena, &.{ resources, "program" }), .{ .iterate = true }) catch return null;
+    var dir = std.Io.Dir.cwd().openDir(io, try std.Io.Dir.path.join(arena, &.{ resources, "program" }), .{ .iterate = true }) catch return null;
     defer dir.close(io);
     var it = dir.iterate();
     const entry = (try it.next(io)) orelse return null;
-    return try std.fs.path.join(arena, &.{ resources, "program", entry.name });
+    return try std.Io.Dir.path.join(arena, &.{ resources, "program", entry.name });
 }
 
 fn exists(io: std.Io, path: []const u8) bool {

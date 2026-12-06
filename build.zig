@@ -230,9 +230,9 @@ fn sdlDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         const args = .{
             .target = target,
             .optimize = optimize,
-            .system_include_path = std.Build.LazyPath{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) },
-            .system_framework_path = std.Build.LazyPath{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) },
-            .library_path = std.Build.LazyPath{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) },
+            .system_include_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/include" })),
+            .system_framework_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "System/Library/Frameworks" })),
+            .library_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/lib" })),
         };
         return switch (fetch) {
             .lazy => b.dependencyLazy("sdl", args),
@@ -290,8 +290,8 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     mod.linkLibrary(sdl.artifact("SDL3"));
     // The frameworks SDL3 links are found where its build found them.
     if (hostSdk(b, target)) |sdk| {
-        mod.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
-        mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+        mod.addSystemFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "System/Library/Frameworks" })));
+        mod.addLibraryPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/lib" })));
     }
     mod.addAnonymousImport("fonts", .{ .root_source_file = b.path("fonts/fonts.zig") });
     mod.addAnonymousImport("ghostty_themes", .{ .root_source_file = themes });

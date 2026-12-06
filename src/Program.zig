@@ -14,7 +14,7 @@ const hp = @import("hull-protocol");
 const log = std.log.scoped(.hull);
 
 const Program = @This();
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 /// The most of the program's output held for the loop, in bytes; past it the reader waits.
 pub const max_output = 1 << 20;

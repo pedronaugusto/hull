@@ -94,7 +94,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, s: *Session, opts: Options) !void
 const Milliseconds = aegis.units.Duration(.millisecond, i64);
 
 fn numbered(gpa: std.mem.Allocator, out: []const u8, n: usize) ![]const u8 {
-    const ext = std.fs.path.extension(out);
+    const ext = std.Io.Dir.path.extension(out);
     return gpa.print("{s}-{d}{s}", .{ out[0 .. out.len - ext.len], n, ext });
 }
 

@@ -31,7 +31,7 @@ extern "c" fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *RusageInfoV2) 
 pub extern "c" fn getpid() c_int;
 
 pub fn usage(pid: c_int) ?RusageInfoV2 {
-    if (builtin.os.tag != .macos) return null;
+    if (builtin.target.os.tag != .macos) return null;
     var ri: RusageInfoV2 = undefined;
     if (proc_pid_rusage(pid, 2, &ri) != 0) return null;
     return ri;
