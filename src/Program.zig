@@ -76,7 +76,7 @@ pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !vo
     const room = try gpa.alloc(u8, max_output);
     errdefer gpa.free(room);
     p.* = .{ .gpa = gpa, .io = io, .pty = undefined, .child = undefined, .output = .init(room), .room = room, .channel = null, .wake = opts.wake };
-    var ends: ?conduit.Channel = if (opts.channel) try .open() else null;
+    var ends: ?conduit.Channel = if (opts.channel) try .open(io) else null;
     // the program's end is the program's once it is spawned, or no one's
     defer if (ends) |*e| e.child.deinit(io);
     // hull's end is the channel's once it is opened
