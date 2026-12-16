@@ -4,7 +4,7 @@
 //! answered by libghostty-vt from those colours; a program that sets them
 //! changes them.
 const std = @import("std");
-pub const c = @import("vt");
+pub const c = @import("c.zig").ghostty;
 const theme_mod = @import("theme.zig");
 const config = @import("config.zig");
 const Program = @import("Program.zig");

@@ -5,7 +5,7 @@
 //! theme is named as in Ghostty and has its colours: Rosé Pine first, hull's
 //! default, then the rest by name.
 const std = @import("std");
-const ghostty = @import("ghostty_themes");
+const ghostty = @import("themes_table.zig");
 
 pub const Rgb = struct {
     r: u8,

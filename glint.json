@@ -1,6 +1,20 @@
 {
   "seams": [
     {
+      "file": "src/c.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "libghostty-vt's and SDL3's C headers as translate-c writes them: the one import of each, and nothing else"
+    },
+    {
+      "file": "src/themes_table.zig",
+      "rules": [
+        "P007"
+      ],
+      "reason": "Ghostty's themes as tools/themes.zig writes them in the build: the one import of the table, and nothing else"
+    },
+    {
       "file": "src/vt.zig",
       "rules": [
         "P007"

@@ -10,7 +10,7 @@
 //! translucent background. A picture of the same size takes new pixels in
 //! place: the texture is kept, never made again for each phase.
 const std = @import("std");
-const c = @import("sdl");
+const c = @import("c.zig").sdl;
 const render = @import("render.zig");
 const Rect = render.Rect;
 const Color = render.Color;

@@ -1,6 +1,6 @@
 //! One key as the platform saw it, in libghostty-vt's terms: its header's
 //! types alone, so what reads keys needs no more of libghostty than that.
-const c = @import("vt");
+const c = @import("c.zig").ghostty;
 
 /// One key as the platform saw it, for `Vt.encodeKey`.
 pub const Key = struct {

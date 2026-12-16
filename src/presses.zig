@@ -3,7 +3,7 @@
 //! key types and nothing else of it, so the fuzz job reads it without
 //! building libghostty.
 const std = @import("std");
-const c = @import("vt");
+const c = @import("c.zig").ghostty;
 const Key = @import("key.zig").Key;
 
 /// A key at a moment of the run, in seconds from its start.

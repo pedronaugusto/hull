@@ -8,7 +8,7 @@
 //! waits for its text until the next event or the end of the batch. Text
 //! with no key before it is an input method committing.
 const std = @import("std");
-const sdl = @import("sdl");
+const sdl = @import("c.zig").sdl;
 const config = @import("config.zig");
 const font = @import("font.zig");
 const render = @import("render.zig");
