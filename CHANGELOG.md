@@ -24,6 +24,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Pins aegis 0.5.0, strand efd9337 and conduit fcb47f9, whose `Channel.open` takes the `std.Io`; development on
   preflight c0d97bb, and the workflow generated for its ci, release and nightly tiers.
+- hull's lazy dependencies are asked for together, so a first build fetches them in one round and is configured
+  again once for them, where the themes were fetched in a round of their own.
+- hull's own Debug suite builds libghostty-vt and hull's build tools in Debug (the `parts` option). An app's hull
+  keeps libghostty-vt in ReleaseFast and the tools in ReleaseSafe, whatever mode the app builds in.
 - The properties over any input (hull.zon, the PNG reader and the keys script) run under shakedown's `check`, where
   they ran on `std.testing.fuzz`: a failure shrinks to a tape that replays it.
 

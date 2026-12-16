@@ -16,6 +16,7 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.option(std.lang.Optimize, "optimize", "debug · safe (default) · fast · small") orelse .safe;
     const with_runner = b.option(bool, "runner", "Build the runner and the bundler (default on); off, hull is its protocol alone") orelse true;
+    const parts: Parts = .{ .mode = b.option(std.lang.Optimize, "parts", "The mode of libghostty-vt and of hull's build tools: hull's own Debug suite builds them in Debug (default: libghostty-vt fast, the tools safe)") };
 
     const strand = b.dependency("strand", .{ .target = target, .optimize = optimize }).module("strand");
     const protocol = b.addModule("hull-protocol", .{
@@ -27,13 +28,23 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
     if (!with_runner) return;
     // Asked for where SDL3 does not build: refused as the build is configured, naming why.
     if (!windowed(target.result)) std.debug.panic("hull's runner draws through SDL3, which builds for {s}; {t} {t} has hull-protocol alone (`.runner = false`)", .{ windowed_targets, target.result.cpu.arch, target.result.os.tag });
-    const themes = themesTable(b, try b.dependencyLazy("ghostty_themes", .{}));
+    // Each is asked for before any is missed: one round of fetching finds them all, where a `try` on the first
+    // ended the pass and the build was configured again for the rest.
+    const asked = .{
+        .themes = b.dependencyLazy("ghostty_themes", .{}),
+        .ghostty = b.dependencyLazy("ghostty", ghosttyArgs(target, parts)),
+        .sdl = sdlDependency(b, target, optimize, .lazy),
+        .ztypeset = b.dependencyLazy("ztypeset", .{ .target = target, .optimize = optimize }),
+        .aegis = b.dependencyLazy("aegis", .{ .target = target, .optimize = optimize }),
+        .conduit = b.dependencyLazy("conduit", .{ .target = target, .optimize = optimize }),
+    };
+    const themes = themesTable(b, try asked.themes, parts);
     const deps: RunnerDeps = .{
-        .ghostty = try b.dependencyLazy("ghostty", ghosttyArgs(target)),
-        .sdl = try sdlDependency(b, target, optimize, .lazy),
-        .ztypeset = try b.dependencyLazy("ztypeset", .{ .target = target, .optimize = optimize }),
-        .aegis = try b.dependencyLazy("aegis", .{ .target = target, .optimize = optimize }),
-        .conduit = try b.dependencyLazy("conduit", .{ .target = target, .optimize = optimize }),
+        .ghostty = try asked.ghostty,
+        .sdl = try asked.sdl,
+        .ztypeset = try asked.ztypeset,
+        .aegis = try asked.aegis,
+        .conduit = try asked.conduit,
     };
     const runner = b.addExecutable(.{ .name = "hull", .root_module = runnerModule(b, target, optimize, protocol, strand, themes, deps) });
     b.installArtifact(runner);
@@ -46,12 +57,12 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
     const bundler = b.addExecutable(.{ .name = "hull-bundle", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/bundle.zig"),
         .target = host,
-        .optimize = .safe,
+        .optimize = parts.tools(),
         .imports = &.{.{ .name = "config", .module = b.createModule(.{
             .root_source_file = b.path("src/config.zig"),
             .target = host,
-            .optimize = .safe,
-            .imports = &.{.{ .name = "ghostty_themes", .module = b.createModule(.{ .root_source_file = themes, .target = host, .optimize = .safe }) }},
+            .optimize = parts.tools(),
+            .imports = &.{.{ .name = "ghostty_themes", .module = b.createModule(.{ .root_source_file = themes, .target = host, .optimize = parts.tools() }) }},
         }) }},
     }) });
     b.installArtifact(bundler);
@@ -104,7 +115,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     const filters: []const []const u8 = if (test_filter) |filter| &.{filter} else &.{};
     // The runner and its tests where SDL3 builds (`windowed`); elsewhere hull is hull-protocol, and its tests are the protocol's and the themes table's.
     const runner = windowed(target.result);
-    const hull = b.dependency("hull", .{ .target = target, .optimize = optimize, .runner = runner });
+    // A Debug suite compiles Debug throughout: libghostty-vt in ReleaseFast was the longest step of a cold one.
+    const parts: Parts = .{ .mode = if (optimize == .debug) .debug else null };
+    const hull = b.dependency("hull", .{ .target = target, .optimize = optimize, .runner = runner, .parts = parts.mode });
     const p = hull.builder;
     const test_step = b.step("test", "Run the tests");
     const strand = p.dependency("strand", .{ .target = target, .optimize = optimize }).module("strand");
@@ -119,7 +132,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     // need no more of libghostty than its header, in a binary that builds none of it.
     const properties = b.step("properties", "Run the check properties, in test binaries that build nothing of libghostty's");
     properties.dependOn(&b.addRunArtifact(protocol_tests).step);
-    if (runner) runnerTests(b, hull, target, optimize, filters, strand, shakedown, test_step, properties);
+    if (runner) runnerTests(b, hull, target, optimize, parts, filters, strand, shakedown, test_step, properties);
     tools.preflight.addCi(b, p, .{ .tests = test_step, .fuzz_step = "properties" });
 }
 
@@ -136,13 +149,13 @@ fn windowed(t: std.Target) bool {
 }
 
 /// The runner's units, the properties of hull.zon, and an example app packaged through `addApp` and checked.
-fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, filters: []const []const u8, strand: *std.Build.Module, shakedown: *std.Build.Module, test_step: *std.Build.Step, properties: *std.Build.Step) void {
+fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, parts: Parts, filters: []const []const u8, strand: *std.Build.Module, shakedown: *std.Build.Module, test_step: *std.Build.Step, properties: *std.Build.Step) void {
     const p = hull.builder;
     const protocol = hull.module("hull-protocol");
     // `dependency` fetches a lazy one itself: it ends this pass and runs the build again once it has it
-    const themes = themesTable(p, p.dependency("ghostty_themes", .{}));
+    const themes = themesTable(p, p.dependency("ghostty_themes", .{}), parts);
     const deps: RunnerDeps = .{
-        .ghostty = p.dependency("ghostty", ghosttyArgs(target)),
+        .ghostty = p.dependency("ghostty", ghosttyArgs(target, parts)),
         .sdl = sdlDependency(p, target, optimize, .eager),
         .ztypeset = p.dependency("ztypeset", .{ .target = target, .optimize = optimize }),
         .aegis = p.dependency("aegis", .{ .target = target, .optimize = optimize }),
@@ -186,11 +199,11 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
 }
 
 // Ghostty's themes as hull's table, written by `tools/themes.zig` where hull is built from the folder Ghostty pins.
-fn themesTable(b: *std.Build, folder: *std.Build.Dependency) std.Build.LazyPath {
+fn themesTable(b: *std.Build, folder: *std.Build.Dependency, parts: Parts) std.Build.LazyPath {
     const tool = b.addExecutable(.{ .name = "hull-themes", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/themes.zig"),
         .target = b.graph.host,
-        .optimize = .safe,
+        .optimize = parts.tools(),
     }) });
     const run = b.addRunArtifact(tool);
     run.addDirectoryArg2(folder.path(""), .{});
@@ -246,10 +259,26 @@ fn sdlDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     };
 }
 
-// ReleaseFast whatever hull is built as: Debug terminal code is very slow, and its checks are Ghostty's to run. No
+/// The mode of what hull builds beside itself, whatever mode hull is asked for: an app built in Debug still has a
+/// terminal in ReleaseFast, as Debug terminal code is very slow and its checks are Ghostty's to run. Only hull's own
+/// Debug suite asks for another.
+const Parts = struct {
+    mode: ?std.lang.Optimize = null,
+
+    fn terminal(parts: Parts) std.lang.Optimize {
+        return parts.mode orelse .fast;
+    }
+
+    /// The themes' tool and the bundler, which run where hull is built.
+    fn tools(parts: Parts) std.lang.Optimize {
+        return parts.mode orelse .safe;
+    }
+};
+
+// libghostty-vt's arguments, the same from hull's build and its development, so both name one library. No
 // SIMD: its paths are C++ (simdutf, highway) the static archive does not carry at this commit.
-fn ghosttyArgs(target: std.Build.ResolvedTarget) struct { target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, simd: bool } {
-    return .{ .target = target, .optimize = .fast, .simd = false };
+fn ghosttyArgs(target: std.Build.ResolvedTarget, parts: Parts) struct { target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, simd: bool } {
+    return .{ .target = target, .optimize = parts.terminal(), .simd = false };
 }
 
 // libghostty-vt's header as a module: its types and declarations, which need nothing of libghostty built.
