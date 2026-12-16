@@ -23,7 +23,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Pins aegis 0.5.0, strand efd9337 and conduit fcb47f9, whose `Channel.open` takes the `std.Io`; development on
-  preflight 4352cd2, and the workflow generated for its ci, release and nightly tiers.
+  preflight c0d97bb, and the workflow generated for its ci, release and nightly tiers.
 - The properties over any input (hull.zon, the PNG reader and the keys script) run under shakedown's `check`, where
   they ran on `std.testing.fuzz`: a failure shrinks to a tape that replays it.
 
