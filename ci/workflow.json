@@ -4,5 +4,6 @@
     "x86_64-linux-gnu",
     "aarch64-linux-gnu"
   ],
-  "hardened": false
+  "hardened": false,
+  "nightly_suites": ["macos", "windows"]
 }
