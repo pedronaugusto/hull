@@ -39,4 +39,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- After a reset of the graphics device (Direct3D and Vulkan) the window makes its textures again and uploads every
+  glyph and picture anew, where its text and pictures were gone until the program drew them again.
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.

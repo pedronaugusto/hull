@@ -117,7 +117,6 @@ pub const Renderer = struct {
         r.rgba.deinit(r.gpa);
     }
 
-    /// Draws the terminal's state, then presents.
     /// The faces changed: every glyph is rasterised again.
     pub fn resetGlyphs(r: *Renderer) void {
         r.glyphs.clearRetainingCapacity();
@@ -126,6 +125,13 @@ pub const Renderer = struct {
         r.shelf_h = 0;
     }
 
+    /// The backend lost what it was given, glyphs and pictures: each is uploaded again when it is next drawn.
+    pub fn reset(r: *Renderer) void {
+        r.resetGlyphs();
+        r.images.clearRetainingCapacity();
+    }
+
+    /// Draws the terminal's state, then presents.
     pub fn draw(r: *Renderer, v: *Vt, f: *font.Fonts, w: u32, h: u32, lay: Layout) Stats {
         r.frame += 1;
         var stats: Stats = .{};

@@ -207,7 +207,7 @@ const Loop = struct {
     }
 
     // One event; false on quitting.
-    fn handle(l: *Loop, event: *const events.Event) error{RendererLost}!bool {
+    fn handle(l: *Loop, event: *const events.Event) (error{RendererLost} || Gpu.Error)!bool {
         switch (event.kind()) {
             .quit, .window_close_requested => {
                 const k = l.app.window.close_key orelse return false;
@@ -221,6 +221,12 @@ const Loop = struct {
             .window_focus_gained => l.s.focus(true),
             .window_focus_lost => l.s.focus(false),
             .window_pixel_size_changed, .window_exposed => l.w.dirty = true,
+            // Direct3D and Vulkan: the device is back, and every texture is to be made again
+            .render_device_reset => {
+                try l.gpu.reset();
+                l.r.reset();
+                l.w.dirty = true;
+            },
             .render_device_lost => return error.RendererLost,
             else => {},
         }

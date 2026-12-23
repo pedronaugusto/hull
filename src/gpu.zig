@@ -42,14 +42,8 @@ pub const Gpu = struct {
 
     pub fn init(gpa: std.mem.Allocator, r: *sdl.Renderer) Error!Gpu {
         const blend = zplatform.blend_mode.composeCustom(.src_alpha, .one_minus_src_alpha, .add, .one, .one_minus_src_alpha, .add);
-        const atlas = try texture(r, render.atlas_size, render.atlas_size, blend);
+        const atlas = try emptyAtlas(gpa, r, blend);
         errdefer atlas.destroy();
-        // the atlas begins white and empty
-        const n = render.atlas_size * render.atlas_size;
-        const blank = try gpa.alloc(u8, n * 4);
-        defer gpa.free(blank);
-        for (0..n) |i| blank[i * 4 ..][0..4].* = .{ 255, 255, 255, 0 };
-        try atlas.update(null, blank, render.atlas_size * 4);
         try r.setDrawBlendMode(blend);
         return .{ .gpa = gpa, .r = r, .atlas = atlas, .blend = blend };
     }
@@ -63,6 +57,17 @@ pub const Gpu = struct {
         g.snap.deinit(g.gpa);
     }
 
+    /// The graphics device was reset, and what every texture held went with it: the atlas is made again, empty, and
+    /// the pictures are let go. What draws through this backend uploads them again (`render.Renderer.reset`).
+    pub fn reset(g: *Gpu) Error!void {
+        const atlas = try emptyAtlas(g.gpa, g.r, g.blend);
+        g.atlas.destroy();
+        g.atlas = atlas;
+        var it = g.images.valueIterator();
+        while (it.next()) |i| i.tex.destroy();
+        g.images.clearRetainingCapacity();
+    }
+
     /// Whether the frame just drawn was drawn whole: its first failure, once.
     pub fn finish(g: *Gpu) Error!void {
         defer g.failed = null;
@@ -74,6 +79,18 @@ pub const Gpu = struct {
         result catch |err| {
             if (g.failed == null) g.failed = err;
         };
+    }
+
+    // The atlas as it begins: white, and no coverage anywhere.
+    fn emptyAtlas(gpa: std.mem.Allocator, r: *sdl.Renderer, blend: BlendMode) Error!*sdl.Texture {
+        const atlas = try texture(r, render.atlas_size, render.atlas_size, blend);
+        errdefer atlas.destroy();
+        const n = render.atlas_size * render.atlas_size;
+        const blank = try gpa.alloc(u8, n * 4);
+        defer gpa.free(blank);
+        for (0..n) |i| blank[i * 4 ..][0..4].* = .{ 255, 255, 255, 0 };
+        try atlas.update(null, blank, render.atlas_size * 4);
+        return atlas;
     }
 
     // An RGBA texture drawn pixel for pixel, blended as every draw is.

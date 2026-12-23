@@ -189,6 +189,7 @@ test {
     _ = @import("font.zig");
     _ = @import("render.zig");
     _ = @import("cpu.zig");
+    _ = @import("gpu_test.zig");
     _ = @import("keys.zig");
     _ = @import("presses.zig");
     _ = @import("key.zig");

@@ -25,7 +25,8 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
 3. **render**: a frame as draws against a narrow backend: a glyph atlas, images, rectangles, quads, present.
    - `gpu.zig` is that backend on SDL3's renderer, through zplatform: Metal on macOS, Direct3D on Windows, Vulkan on
      Linux. A picture keeps its texture and takes new pixels in place. A frame's first failure is kept and told once
-     the frame is over, and the next change draws again: macOS may have no drawable to give for a moment. Built.
+     the frame is over, and the next change draws again: macOS may have no drawable to give for a moment. After a
+     reset of the graphics device every texture is made again and uploaded as it is next drawn. Built.
    - `cpu.zig` is the same on the CPU, for headless frames and tests. Built.
    - A console backend on the family's own rendering framework is a later addition behind the same interface.
 4. **program**: conduit's pseudo-terminal and child (`Program.zig`): a session of its own on POSIX, a pseudoconsole
