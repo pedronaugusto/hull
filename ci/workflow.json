@@ -5,5 +5,18 @@
     "aarch64-linux-gnu"
   ],
   "hardened": false,
-  "nightly_suites": ["macos", "windows"]
+  "nightly_suites": [
+    "macos",
+    "windows"
+  ],
+  "toolchain": {
+    "tag": "v0.23.4",
+    "hashes": {
+      "linux-zig-0.17.1": "N-V-__8AACBIQAW0F7QUMx6P4I6iwJEWXHLsIWJvwnx0w3FC",
+      "linux-arm-zig-0.17.1": "N-V-__8AAKC5HAU8NmE3789HrH-ZZSM2YXHMRzZ7p38hjS1d",
+      "macos-zig-0.17.1": "N-V-__8AAHhiywC6LreK_VJ4tgfc-v3n2GHDsTnVFVDzon4J",
+      "windows-zig-0.17.1": "N-V-__8AAACa2QDZBfRpGmdqURtCLcwzF0RZnKSv7klZwRSp",
+      "windows-arm-zig-0.17.1": "N-V-__8AAADsuwCCbsqNVlphUUMk4btdOuPyRPSzMLDCd03_"
+    }
+  }
 }

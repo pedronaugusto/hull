@@ -22,9 +22,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
-- Pins aegis 0.5.0, strand efd9337 and conduit fcb47f9, whose `Channel.open` takes the `std.Io`; development on
-  preflight 5c92696, and the workflow generated for its ci, release and nightly tiers. Its Debug suite runs on Linux for every push and
-  on macOS and Windows nightly (`nightly_suites`).
+- Pins aegis 0.5.2, strand 0.16.2, conduit 0.11.3, whose `Channel.open` takes the `std.Io`, and ztypeset 0.3.0;
+  development on preflight 0.23.4 and shakedown 0.8.3, and the workflow generated for its ci, release and nightly
+  tiers. Its Debug suite runs on Linux for every push and on macOS and Windows nightly (`nightly_suites`).
 - hull's lazy dependencies are asked for together, so a first build fetches them in one round and is configured
   again once for them, where the themes were fetched in a round of their own.
 - hull's own Debug suite builds libghostty-vt and hull's build tools in Debug (the `parts` option). An app's hull

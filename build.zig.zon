@@ -7,19 +7,19 @@
     .dependencies = .{
         // safety by construction: the program's bytes taken as untrusted, sizes checked
         .aegis = .{
-            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.0#a5e31b494b9a1eda241e9c9dc2b2920a486fe0fe",
-            .hash = "aegis-0.5.0-rsxourRYDgBBm4yeSU1kWElAmUuEXC6qoeZPs_FVLRUs",
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.2#af9150caffc25e45d36a32e6b76ddc06eb53296a",
+            .hash = "aegis-0.5.2-rsxouthrDgDbTfatgAg-WtMFgJV_V2yU8eGIP041kLhd",
             .lazy = true,
         },
         // the protocol's lines, typed JSON
         .strand = .{
-            .url = "git+https://github.com/pedronaugusto/strand#efd9337204fd0ddc5bed23c01faeca6c14400a21",
-            .hash = "strand-0.15.0-8LNWVj4zJwCpnH3f8ak9OTX9JnATstrlw7SKiknxhfQ1",
+            .url = "git+https://github.com/pedronaugusto/strand?ref=v0.16.2#9d79523260da3c3ceac2eb670c17651ef39d316e",
+            .hash = "strand-0.16.2-8LNWVgnXJwCVOB1XcowXouHSNxRlq8E1YbWf2ge4nXaS",
         },
         // shaping and rasterising: the family's
         .ztypeset = .{
-            .url = "git+https://github.com/pedronaugusto/ztypeset#55c4a5b933a939eaef6a77fd1e2492e1731e7680",
-            .hash = "ztypeset-0.3.0-6GHizm0THQHgv2Ilw9nzL7Q9KJqn0ugJOd8unK7do4i7",
+            .url = "git+https://github.com/pedronaugusto/ztypeset?ref=v0.3.0#7a5255a8c9e1bf5d3dbe1ae0ac49582cd71b2284",
+            .hash = "ztypeset-0.3.0-6GHizmwQHQEHJiScVi07vNhTQ7xDpJxvo3rhJ8GhRZS7",
             .lazy = true,
         },
         .sdl = .{
@@ -41,20 +41,20 @@
         },
         // the program's pseudo-terminal and process tree, POSIX and Windows: the line visor builds on
         .conduit = .{
-            .url = "git+https://github.com/pedronaugusto/conduit#fcb47f9d1bc584f8688d4bb5b6b3b70d8e9606c4",
-            .hash = "conduit-0.10.6-4rIA77X5FwClqixFAxp_HLajALRHdimsbd9Ea9dcohqY",
+            .url = "git+https://github.com/pedronaugusto/conduit?ref=v0.11.3#397cad3c0d8f8893a60efb51f7e00273598ef500",
+            .hash = "conduit-0.11.3-4rIA78s1GACVnw64zY5GRegjmBpUGZaoZlUQ0sGSevPq",
             .lazy = true,
         },
     },
     .dev_dependencies = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight#5c92696b4502200896531a098465ac54beb31015",
-            .hash = "preflight-0.20.0-LX1Zwm7HMQCgHrYWdsazmkLfbH-6BHAZQqvsE7y318DF",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.4#fab52ded5b301c2ab7829016385258daff15eb6c",
+            .hash = "preflight-0.23.4-LX1Zwv2KOgD_F-3J7rLX6pUd5NWjbg3SOqq-hYRjzS2S",
         },
 
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown#5d278e3ebc36e63bce8042f5a5ae251bdd2fec11",
-            .hash = "shakedown-0.8.0-BR8U40gSHQDdBB4ICK-qnoQ_icweKfeUSnOi8NnzRueh",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.3#6f72708d7d75a810dc9b33bd6d8ebba476647ab9",
+            .hash = "shakedown-0.8.3-BR8U4zqoIADizT7FXO9_DKEk-XIkExhQkcpBoZRGcwCO",
         },
     },
 }

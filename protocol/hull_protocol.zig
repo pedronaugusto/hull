@@ -86,7 +86,7 @@ pub fn write(w: *std.Io.Writer, m: Message) !void {
 
 /// One line (without its newline) as a message, its strings on `arena`.
 pub fn read(arena: std.mem.Allocator, line: []const u8) !Message {
-    return strand.json.parseLeaky(Message, arena, line, .{ .ignore_unknown_fields = true });
+    return strand.json.parseLeaky(Message, arena, line, .{ .ignore_unknown_fields = true }, .{});
 }
 
 /// A number value, written as JSON writes it.
