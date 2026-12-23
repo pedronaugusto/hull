@@ -8,7 +8,10 @@
 //! waits for its text until the next event or the end of the batch. Text
 //! with no key before it is an input method committing.
 const std = @import("std");
-const sdl = @import("c.zig").sdl;
+const zplatform = @import("zplatform");
+const events = zplatform.events;
+const keyboard = zplatform.keyboard;
+const video = zplatform.video;
 const config = @import("config.zig");
 const font = @import("font.zig");
 const render = @import("render.zig");
@@ -26,6 +29,11 @@ const vt_mod = @import("vt.zig");
 const settings_mod = @import("settings.zig");
 const diag = @import("diag.zig");
 const c = vt_mod.c;
+
+/// How long the loop waits for an event with nothing to draw, before it looks around again.
+const idle: Span = .literal("500ms");
+/// How long it sleeps while a synchronized update holds the frame back.
+const held: Span = .literal("5ms");
 
 pub const Options = struct {
     io: std.Io,
@@ -64,25 +72,31 @@ pub fn run(gpa: std.mem.Allocator, app: config.App, bytes: font.Fonts.Bytes, fal
     const id = try gpa.dupeSentinel(u8, app.id, 0);
     defer gpa.free(id);
     // the app's own name in the menu and the Dock, never hull's
-    _ = sdl.SDL_SetAppMetadata(name.ptr, version.ptr, id.ptr);
-    _ = sdl.SDL_SetHint(sdl.SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "1");
-    if (!sdl.SDL_Init(sdl.SDL_INIT_VIDEO | sdl.SDL_INIT_EVENTS)) return error.Sdl;
-    defer sdl.SDL_Quit();
+    try zplatform.app.setMetadata(.{ .name = name, .version = version, .identifier = id });
+    zplatform.hints.set(zplatform.c.hints.SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "1", .{}) catch log.debug("full screen as the environment's own hint has it", .{});
+    zplatform.init(.{ .video = true }) catch |err| {
+        sayWhy();
+        return err;
+    };
+    defer zplatform.quit();
+    errdefer sayWhy();
 
-    var flags: sdl.SDL_WindowFlags = sdl.SDL_WINDOW_HIGH_PIXEL_DENSITY | sdl.SDL_WINDOW_TRANSPARENT | sdl.SDL_WINDOW_HIDDEN;
-    if (app.window.resizable) flags |= sdl.SDL_WINDOW_RESIZABLE;
-    const window = sdl.SDL_CreateWindow(name.ptr, 800, 600, flags) orelse return error.Window;
-    defer sdl.SDL_DestroyWindow(window);
-    const renderer = sdl.SDL_CreateRenderer(window, null) orelse return error.Renderer;
-    defer sdl.SDL_DestroyRenderer(renderer);
-    _ = sdl.SDL_SetRenderVSync(renderer, 1);
+    const window = try video.createWindow(.{
+        .title = name,
+        .width = 800,
+        .height = 600,
+        .flags = .{ .high_pixel_density = true, .transparent = true, .hidden = true, .resizable = app.window.resizable },
+    });
+    defer window.destroy();
+    const renderer = try zplatform.render.createRenderer(window, .{ .vsync = @fromBackingInt(1) });
+    defer renderer.destroy();
     const t_window = now(opts.io);
 
     var s: Session = undefined;
-    try s.init(gpa, opts.io, app, bytes, fallback, sdl.SDL_GetWindowPixelDensity(window));
+    try s.init(gpa, opts.io, app, bytes, fallback, try window.getPixelDensity());
     defer s.deinit();
-    fit(window, &s, app.window);
-    _ = sdl.SDL_ShowWindow(window);
+    try fit(window, &s, app.window);
+    try window.show();
 
     var gpu = try Gpu.init(gpa, renderer);
     defer gpu.deinit();
@@ -93,11 +107,11 @@ pub fn run(gpa: std.mem.Allocator, app: config.App, bytes: font.Fonts.Bytes, fal
     defer st.deinit();
     st.load(opts.io, env, app.id);
     try st.applyLoaded(&s);
-    var wake_event = sdl.SDL_RegisterEvents(1);
+    var wake_event = (events.register(1) orelse return error.NoEventType).first;
     try s.spawn(argv, env, cwd, .{ .context = &wake_event, .call = wake });
     st.hello(&s);
-    if (st.fullscreen) _ = sdl.SDL_SetWindowFullscreen(window, true);
-    _ = sdl.SDL_StartTextInput(window);
+    if (st.fullscreen) fullscreen(window, true);
+    try keyboard.startTextInput(window, .{});
 
     var loop: Loop = .{ .gpa = gpa, .app = app, .window = window, .s = &s, .st = &st, .gpu = &gpu, .r = &r, .opts = opts, .t_main = t_main, .w = .{ .s = &s, .app = app, .diag = opts.diag } };
     defer {
@@ -106,23 +120,31 @@ pub fn run(gpa: std.mem.Allocator, app: config.App, bytes: font.Fonts.Bytes, fal
     }
     win = &loop.w;
     loop.snapAt(opts.snap);
-    while (loop.turn()) {}
+    while (try loop.turn()) {}
     if (opts.diag) report(gpa, &loop.w, &s, t_main, t_window);
 }
 
+// SDL's last message, for a failure that ends hull: the error it returns has no words of its own.
+fn sayWhy() void {
+    if (zplatform.lastError().len > 0) log.err("SDL's last message: {s}", .{zplatform.lastError()});
+}
+
 // The window at the grid's size, in points once the display's density is known, and no smaller than the app allows.
-fn fit(window: *sdl.SDL_Window, s: *Session, policy: config.Window) void {
+fn fit(window: *video.Window, s: *Session, policy: config.Window) zplatform.Error!void {
     const scale = s.scale;
-    _ = sdl.SDL_SetWindowSize(window, points(s.w, scale), points(s.h, scale));
+    try window.setSize(points(s.w, scale), points(s.h, scale));
     if (policy.resizable) {
         const mw = policy.min_cols * s.layout.cell_w + 2 * s.layout.pad_x;
         const mh = policy.min_rows * s.layout.cell_h + 2 * s.layout.pad_y;
-        _ = sdl.SDL_SetWindowMinimumSize(window, points(mw, scale), points(mh, scale));
+        try window.setMinimumSize(points(mw, scale), points(mh, scale));
     }
-    var pw: c_int = 0;
-    var ph: c_int = 0;
-    _ = sdl.SDL_GetWindowSizeInPixels(window, &pw, &ph);
-    s.resize(@intCast(pw), @intCast(ph)); // safe: a window's pixels are never negative
+    const size = try window.getSizeInPixels();
+    s.resize(@intCast(size.w), @intCast(size.h)); // safe: a window's pixels are never negative
+}
+
+// Asks for full screen or a window: the change comes as an event, and a refusal leaves the window as it was.
+fn fullscreen(window: *video.Window, on: bool) void {
+    window.setFullscreen(on) catch log.warn("full screen not changed: {s}", .{zplatform.lastError()});
 }
 
 fn points(px: u32, scale: f32) c_int {
@@ -134,7 +156,7 @@ fn points(px: u32, scale: f32) c_int {
 const Loop = struct {
     gpa: std.mem.Allocator,
     app: config.App,
-    window: *sdl.SDL_Window,
+    window: *video.Window,
     s: *Session,
     st: *settings_mod.Settings,
     gpu: *Gpu,
@@ -147,6 +169,10 @@ const Loop = struct {
     last_mem: ?Instant = null,
     closing: bool = false,
     sync_since: ?Instant = null,
+    /// Whether the last frame failed, so a run of failures is said once.
+    frame_failed: bool = false,
+    /// Room for the events of a drain.
+    buffer: [64]events.Event = undefined,
 
     // HULL_SNAP: "path@seconds".
     fn snapAt(l: *Loop, spec: ?[]const u8) void {
@@ -157,39 +183,46 @@ const Loop = struct {
     }
 
     /// A turn; false once the window is to close.
-    fn turn(l: *Loop) bool {
-        if (!l.events()) return false;
+    fn turn(l: *Loop) !bool {
+        if (!try l.take()) return false;
         flushPending();
         l.memory();
         if (l.output() and l.app.window.quit_with_program) return false;
-        l.state();
+        try l.state();
         l.frame();
         return true;
     }
 
-    // Every event waiting, a key held for its text until the next; false on quitting.
-    fn events(l: *Loop) bool {
-        var ev: sdl.SDL_Event = undefined;
-        var waited = false;
-        while (if (waited or !l.w.dirty) sdl.SDL_WaitEventTimeout(&ev, if (waited) 0 else 500) else sdl.SDL_PollEvent(&ev)) {
-            waited = true;
-            switch (ev.type) {
-                sdl.SDL_EVENT_QUIT, sdl.SDL_EVENT_WINDOW_CLOSE_REQUESTED => {
-                    if (l.app.window.close_key) |k| if (!l.closing and !l.s.ended) {
-                        // the program decides: it hears the key and ends itself
-                        if (@import("headless.zig").named(k)) |press| l.s.key(press);
-                        l.closing = true;
-                        continue;
-                    };
-                    return false;
-                },
-                sdl.SDL_EVENT_KEY_DOWN, sdl.SDL_EVENT_KEY_UP => onKey(&ev.key),
-                sdl.SDL_EVENT_TEXT_INPUT => onText(std.mem.span(ev.text.text)),
-                sdl.SDL_EVENT_WINDOW_FOCUS_GAINED => l.s.focus(true),
-                sdl.SDL_EVENT_WINDOW_FOCUS_LOST => l.s.focus(false),
-                sdl.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, sdl.SDL_EVENT_WINDOW_EXPOSED => l.w.dirty = true,
-                else => {},
-            }
+    // Every event waiting, a key held for its text until the next; false on quitting. With nothing to draw it waits
+    // for the first, up to half a second.
+    fn take(l: *Loop) !bool {
+        if (!l.w.dirty) {
+            const first = try events.waitTimeout(l.opts.io, .{ .duration = .{ .raw = idle.toIoDuration(), .clock = .awake } }) orelse return true;
+            // before the drain: its pump frees the text of an event taken earlier
+            if (!try l.handle(&first)) return false;
+        }
+        var batch = try events.drain(&l.buffer);
+        while (batch.next()) |event| if (!try l.handle(event)) return false;
+        return true;
+    }
+
+    // One event; false on quitting.
+    fn handle(l: *Loop, event: *const events.Event) error{RendererLost}!bool {
+        switch (event.kind()) {
+            .quit, .window_close_requested => {
+                const k = l.app.window.close_key orelse return false;
+                if (l.closing or l.s.ended) return false;
+                // the program decides: it hears the key and ends itself
+                if (@import("headless.zig").named(k)) |press| l.s.key(press);
+                l.closing = true;
+            },
+            .key_down, .key_up => |key| onKey(key),
+            .text_input => |text| onText(text.getText()),
+            .window_focus_gained => l.s.focus(true),
+            .window_focus_lost => l.s.focus(false),
+            .window_pixel_size_changed, .window_exposed => l.w.dirty = true,
+            .render_device_lost => return error.RendererLost,
+            else => {},
         }
         return true;
     }
@@ -216,24 +249,20 @@ const Loop = struct {
     }
 
     // The window's size, the settings channel, full screen and the title.
-    fn state(l: *Loop) void {
+    fn state(l: *Loop) zplatform.Error!void {
         const s = l.s;
-        var pw: c_int = 0;
-        var ph: c_int = 0;
-        _ = sdl.SDL_GetWindowSizeInPixels(l.window, &pw, &ph);
-        const w: u32 = @intCast(pw); // safe: a window's pixels are never negative
-        const h: u32 = @intCast(ph); // safe: as above
+        const size = try l.window.getSizeInPixels();
+        const w: u32 = @intCast(size.w); // safe: a window's pixels are never negative
+        const h: u32 = @intCast(size.h); // safe: as above
         if (w != s.w or h != s.h) {
             s.resize(w, h);
             l.w.dirty = true;
         }
-        const full = sdl.SDL_GetWindowFlags(l.window) & sdl.SDL_WINDOW_FULLSCREEN != 0;
+        const full = l.window.getFlags().fullscreen;
         switch (l.st.service(l.opts.io, s)) {
             .none => {},
             .redraw => l.w.dirty = true,
-            .fullscreen => if (l.st.fullscreen != full) {
-                _ = sdl.SDL_SetWindowFullscreen(l.window, l.st.fullscreen);
-            },
+            .fullscreen => if (l.st.fullscreen != full) fullscreen(l.window, l.st.fullscreen),
         }
         if (full != l.st.is_fullscreen) {
             l.st.windowFullscreen(s, full);
@@ -247,7 +276,7 @@ const Loop = struct {
             return;
         };
         defer l.gpa.free(z);
-        _ = sdl.SDL_SetWindowTitle(l.window, z.ptr);
+        l.window.setTitle(z) catch log.warn("the program's title not shown: {s}", .{zplatform.lastError()});
     }
 
     // A frame when something changed and no synchronized update is holding it back (up to a second).
@@ -263,12 +292,13 @@ const Loop = struct {
             l.w.dirty = true;
         };
         if (!l.w.dirty or hold) {
-            if (hold) sdl.SDL_Delay(5);
+            if (hold) zplatform.timer.delay(held.toIoDuration());
             return;
         }
         l.w.dirty = false;
         const t0 = now(l.opts.io);
         _ = l.s.draw(l.r);
+        l.drawn(l.gpu.finish());
         const t1 = now(l.opts.io);
         l.w.draws.append(l.gpa, t0.saturatingDurationTo(t1)) catch log.debug("a frame's time not kept: the report is short, the frame is not", .{});
         if (l.gpu.snap.items.len > 0) {
@@ -279,6 +309,17 @@ const Loop = struct {
         l.w.latencies.append(l.gpa, l.w.key_at.?.saturatingDurationTo(t1)) catch log.debug("a key's time not kept", .{});
         l.w.key_at = null;
         l.w.output_at = null;
+    }
+
+    // How the frame just drawn went. What failed can pass, as when macOS has no drawable for a covered window: the
+    // next change draws again, and a run of failures is said once.
+    fn drawn(l: *Loop, result: Gpu.Error!void) void {
+        if (result) |_| {
+            l.frame_failed = false;
+        } else |err| {
+            if (!l.frame_failed) log.warn("a frame not drawn whole: {t} (SDL's last message: {s})", .{ err, zplatform.lastError() });
+            l.frame_failed = true;
+        }
     }
 };
 
@@ -297,7 +338,7 @@ fn report(gpa: std.mem.Allocator, w: *Win, s: *Session, t_main: Instant, t_windo
 }
 
 fn reportTo(o: *std.Io.Writer, w: *Win, s: *Session, t_main: Instant, t_window: Instant) !void {
-    try o.print("hull (SDL3, {s}): {d}x{d} cells, window in {d:.1} ms\n", .{ if (sdl.SDL_GetCurrentVideoDriver()) |d| std.mem.span(d) else "?", s.vt.cols, s.vt.rows, seconds(t_main, t_window) * 1000 });
+    try o.print("hull (SDL3, {s}): {d}x{d} cells, window in {d:.1} ms\n", .{ video.getCurrentDriver() orelse "?", s.vt.cols, s.vt.rows, seconds(t_main, t_window) * 1000 });
     try diag.stat(o, "key to frame", w.latencies.items);
     try diag.stat(o, "draw + present", w.draws.items);
     if (diag.usage(diag.getpid())) |ru| try o.print("memory: {d:.1} MB footprint, {d:.1} MB resident\n", .{ @as(f64, @floatFromInt(ru.phys_footprint)) / 1048576, @as(f64, @floatFromInt(ru.resident_size)) / 1048576 });
@@ -305,10 +346,11 @@ fn reportTo(o: *std.Io.Writer, w: *Win, s: *Session, t_main: Instant, t_window: 
 
 // SDL's event queue takes events from any task.
 fn wake(context: *anyopaque) void {
-    const event: *const u32 = @ptrCast(@alignCast(context)); // safe: the window's wake event, given as its context
-    var ev: sdl.SDL_Event = std.mem.zeroes(sdl.SDL_Event);
-    ev.type = event.*;
-    _ = sdl.SDL_PushEvent(&ev);
+    const wake_event: *const events.EventType = @ptrCast(@alignCast(context)); // safe: the window's wake event, given as its context
+    var event: events.Event = .zero;
+    event.user.type = wake_event.toRaw();
+    // a full queue already has what wakes the loop
+    events.push(&event) catch |err| log.debug("the window not woken: {t}", .{err});
 }
 
 fn send(k: vt_mod.Key) void {
@@ -326,15 +368,16 @@ fn flushPending() void {
     }
 }
 
-fn onKey(e: *const sdl.SDL_KeyboardEvent) void {
+fn onKey(e: *const events.KeyboardEvent) void {
     flushPending();
     // the key's own character on the layout, with no modifiers
-    const plain = sdl.SDL_GetKeyFromScancode(e.scancode, sdl.SDL_KMOD_NONE, false);
-    const unshifted: u32 = if (plain > 0 and plain < 0x110000 and plain & sdl.SDLK_SCANCODE_MASK == 0) plain else 0;
+    const plain = @backingInt(e.scancode.getKey(.{}, false));
+    const named = keyboard.Keycode.scancode_mask | keyboard.Keycode.extended_mask;
+    const unshifted: u32 = if (plain < 0x110000 and plain & named == 0) plain else 0;
     const k: vt_mod.Key = .{
         .action = if (!e.down) .release else if (e.repeat) .repeat else .press,
-        .key = keys.key(e.scancode),
-        .mods = keys.mods(e.mod),
+        .key = keys.key(@backingInt(e.scancode)),
+        .mods = keys.mods(@backingInt(e.mod)),
         .unshifted = unshifted,
     };
     if (k.action == .release) return send(k);

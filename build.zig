@@ -33,7 +33,7 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
     const asked = .{
         .themes = b.dependencyLazy("ghostty_themes", .{}),
         .ghostty = b.dependencyLazy("ghostty", ghosttyArgs(target, parts)),
-        .sdl = sdlDependency(b, target, optimize, .lazy),
+        .zplatform = b.dependencyLazy("zplatform", .{ .target = target, .optimize = optimize }),
         .ztypeset = b.dependencyLazy("ztypeset", .{ .target = target, .optimize = optimize }),
         .aegis = b.dependencyLazy("aegis", .{ .target = target, .optimize = optimize }),
         .conduit = b.dependencyLazy("conduit", .{ .target = target, .optimize = optimize }),
@@ -41,7 +41,7 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
     const themes = themesTable(b, try asked.themes, parts);
     const deps: RunnerDeps = .{
         .ghostty = try asked.ghostty,
-        .sdl = try asked.sdl,
+        .zplatform = try asked.zplatform,
         .ztypeset = try asked.ztypeset,
         .aegis = try asked.aegis,
         .conduit = try asked.conduit,
@@ -136,7 +136,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     tools.preflight.addCi(b, p, .{ .tests = test_step, .fuzz_step = "properties" });
 }
 
-/// The targets SDL3 builds for, as `windowed` reads them: its Linux build takes per-target headers (D-Bus's, GLib's) for these alone.
+/// The targets zplatform builds SDL3 for, as `windowed` reads them.
 const windowed_targets = "x86_64 and aarch64 Linux, macOS and Windows";
 
 /// Whether hull's runner builds for `t`: where SDL3 does.
@@ -156,7 +156,7 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     const themes = themesTable(p, p.dependency("ghostty_themes", .{}), parts);
     const deps: RunnerDeps = .{
         .ghostty = p.dependency("ghostty", ghosttyArgs(target, parts)),
-        .sdl = sdlDependency(p, target, optimize, .eager),
+        .zplatform = p.dependency("zplatform", .{ .target = target, .optimize = optimize }),
         .ztypeset = p.dependency("ztypeset", .{ .target = target, .optimize = optimize }),
         .aegis = p.dependency("aegis", .{ .target = target, .optimize = optimize }),
         .conduit = p.dependency("conduit", .{ .target = target, .optimize = optimize }),
@@ -210,54 +210,15 @@ fn themesTable(b: *std.Build, folder: *std.Build.Dependency, parts: Parts) std.B
     return run.addOutputFileArg2("themes.zig", .{});
 }
 
-// The runner's dependencies, each lazy: libghostty-vt from Ghostty's Zig 0.17 tree, SDL3 for the window, ztypeset
-// for the type, conduit for the program.
+// The runner's dependencies, each lazy: libghostty-vt from Ghostty's Zig 0.17 tree, zplatform's SDL3 for the
+// window, ztypeset for the type, conduit for the program.
 const RunnerDeps = struct {
     ghostty: *std.Build.Dependency,
-    sdl: *std.Build.Dependency,
+    zplatform: *std.Build.Dependency,
     ztypeset: *std.Build.Dependency,
     aegis: *std.Build.Dependency,
     conduit: *std.Build.Dependency,
 };
-
-/// The host SDK's folder where `target` is the host's macOS under another name: its architecture, OS and ABI the
-/// host's, though asked for by name (`-Dtarget=aarch64-macos` on an Apple silicon Mac). Null for a native target,
-/// which finds the SDK itself, and for any other.
-fn hostSdk(b: *std.Build, target: std.Build.ResolvedTarget) ?[]const u8 {
-    const t = target.result;
-    const host = b.graph.host.result;
-    const hosts = !target.query.isNative() and t.os.tag == .macos and host.os.tag == .macos and t.cpu.arch == host.cpu.arch and t.abi == host.abi;
-    return if (hosts) std.zig.system.darwin.getSdk(b.allocator, b.graph.io, &t) else null;
-}
-
-/// How a dependency is asked for: lazily, as a build does, or then and there.
-const Fetch = enum { lazy, eager };
-
-/// SDL3 for `target`. SDL takes a macOS target as native by how it was asked for, and wants the SDK's paths for any
-/// other; a target whose architecture, OS and ABI are the host's is the host's however it was named (`-Dtarget=
-/// aarch64-macos` on an Apple silicon Mac), so its SDL is given the host SDK's paths and builds as asked, its CPU
-/// among it. `.lazy` asks as a build does, `.eager` as development, which fetches it then and there; either way the
-/// arguments are the same, so both name one SDL.
-fn sdlDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, comptime fetch: Fetch) if (fetch == .lazy) error{LazyDependencyNeeded}!*std.Build.Dependency else *std.Build.Dependency {
-    if (hostSdk(b, target)) |sdk| {
-        const args = .{
-            .target = target,
-            .optimize = optimize,
-            .system_include_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/include" })),
-            .system_framework_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "System/Library/Frameworks" })),
-            .library_path = b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/lib" })),
-        };
-        return switch (fetch) {
-            .lazy => b.dependencyLazy("sdl", args),
-            .eager => b.dependency("sdl", args),
-        };
-    }
-    const args = .{ .target = target, .optimize = optimize };
-    return switch (fetch) {
-        .lazy => b.dependencyLazy("sdl", args),
-        .eager => b.dependency("sdl", args),
-    };
-}
 
 /// The mode of what hull builds beside itself, whatever mode hull is asked for: an app built in Debug still has a
 /// terminal in ReleaseFast, as Debug terminal code is very slow and its checks are Ghostty's to run. Only hull's own
@@ -292,13 +253,10 @@ fn vtHeader(b: *std.Build, ghostty: *std.Build.Dependency, target: std.Build.Res
 // The runner's module, on its dependencies.
 fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, protocol: *std.Build.Module, strand: *std.Build.Module, themes: std.Build.LazyPath, deps: RunnerDeps) *std.Build.Module {
     const ghostty = deps.ghostty;
-    const sdl = deps.sdl;
     const zt = deps.ztypeset;
     const aegis = deps.aegis;
     const conduit = deps.conduit;
     const vt_h = vtHeader(b, ghostty, target, optimize);
-    const sdl_h = b.addTranslateC(.{ .root_source_file = b.path("src/c/sdl.h"), .target = target, .optimize = optimize });
-    sdl_h.addIncludePath(sdl.path("include"));
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -307,7 +265,7 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         .link_libcpp = true,
         .imports = &.{
             .{ .name = "vt", .module = vt_h },
-            .{ .name = "sdl", .module = sdl_h.createModule() },
+            .{ .name = "zplatform", .module = deps.zplatform.module("zplatform") },
             .{ .name = "hull-protocol", .module = protocol },
             .{ .name = "strand", .module = strand },
             .{ .name = "ztypeset", .module = zt.module("ztypeset") },
@@ -316,12 +274,6 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         },
     });
     mod.linkLibrary(ghostty.artifact("ghostty-vt-static"));
-    mod.linkLibrary(sdl.artifact("SDL3"));
-    // The frameworks SDL3 links are found where its build found them.
-    if (hostSdk(b, target)) |sdk| {
-        mod.addSystemFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "System/Library/Frameworks" })));
-        mod.addLibraryPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr/lib" })));
-    }
     mod.addAnonymousImport("fonts", .{ .root_source_file = b.path("fonts/fonts.zig") });
     mod.addAnonymousImport("ghostty_themes", .{ .root_source_file = themes });
     return mod;

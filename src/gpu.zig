@@ -10,21 +10,23 @@
 //! translucent background. A picture of the same size takes new pixels in
 //! place: the texture is kept, never made again for each phase.
 const std = @import("std");
-const c = @import("c.zig").sdl;
+const zplatform = @import("zplatform");
 const render = @import("render.zig");
 const Rect = render.Rect;
 const Color = render.Color;
+const sdl = zplatform.render;
+const BlendMode = zplatform.blend_mode.BlendMode;
 
 pub var uploaded: u64 = 0;
 pub var uploaded_bytes: u64 = 0;
 
-const Image = struct { tex: *c.SDL_Texture, w: u32, h: u32 };
+const Image = struct { tex: *sdl.Texture, w: u32, h: u32 };
 
 pub const Gpu = struct {
     gpa: std.mem.Allocator,
-    r: *c.SDL_Renderer,
-    atlas: *c.SDL_Texture,
-    blend: c.SDL_BlendMode,
+    r: *sdl.Renderer,
+    atlas: *sdl.Texture,
+    blend: BlendMode,
     images: std.AutoHashMapUnmanaged(u64, Image) = .empty,
     scratch: std.ArrayList(u8) = .empty,
     w: u32 = 0,
@@ -33,37 +35,54 @@ pub const Gpu = struct {
     /// pixels, alpha and all, as premultiplied 0xAARRGGBB words.
     want_snap: bool = false,
     snap: std.ArrayList(u32) = .empty,
+    /// The frame's first failure, for `finish`: a backend's calls return nothing.
+    failed: ?Error = null,
 
-    pub fn init(gpa: std.mem.Allocator, r: *c.SDL_Renderer) !Gpu {
-        const blend = c.SDL_ComposeCustomBlendMode(
-            c.SDL_BLENDFACTOR_SRC_ALPHA,
-            c.SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            c.SDL_BLENDOPERATION_ADD,
-            c.SDL_BLENDFACTOR_ONE,
-            c.SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            c.SDL_BLENDOPERATION_ADD,
-        );
-        const atlas = c.SDL_CreateTexture(r, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_STATIC, render.atlas_size, render.atlas_size) orelse return error.Texture;
-        errdefer c.SDL_DestroyTexture(atlas);
-        _ = c.SDL_SetTextureScaleMode(atlas, c.SDL_SCALEMODE_NEAREST);
-        if (!c.SDL_SetTextureBlendMode(atlas, blend)) return error.BlendMode;
+    pub const Error = zplatform.Error || std.mem.Allocator.Error;
+
+    pub fn init(gpa: std.mem.Allocator, r: *sdl.Renderer) Error!Gpu {
+        const blend = zplatform.blend_mode.composeCustom(.src_alpha, .one_minus_src_alpha, .add, .one, .one_minus_src_alpha, .add);
+        const atlas = try texture(r, render.atlas_size, render.atlas_size, blend);
+        errdefer atlas.destroy();
         // the atlas begins white and empty
         const n = render.atlas_size * render.atlas_size;
         const blank = try gpa.alloc(u8, n * 4);
         defer gpa.free(blank);
         for (0..n) |i| blank[i * 4 ..][0..4].* = .{ 255, 255, 255, 0 };
-        _ = c.SDL_UpdateTexture(atlas, null, blank.ptr, render.atlas_size * 4);
-        _ = c.SDL_SetRenderDrawBlendMode(r, blend);
+        try atlas.update(null, blank, render.atlas_size * 4);
+        try r.setDrawBlendMode(blend);
         return .{ .gpa = gpa, .r = r, .atlas = atlas, .blend = blend };
     }
 
     pub fn deinit(g: *Gpu) void {
         var it = g.images.valueIterator();
-        while (it.next()) |i| c.SDL_DestroyTexture(i.tex);
+        while (it.next()) |i| i.tex.destroy();
         g.images.deinit(g.gpa);
-        c.SDL_DestroyTexture(g.atlas);
+        g.atlas.destroy();
         g.scratch.deinit(g.gpa);
         g.snap.deinit(g.gpa);
+    }
+
+    /// Whether the frame just drawn was drawn whole: its first failure, once.
+    pub fn finish(g: *Gpu) Error!void {
+        defer g.failed = null;
+        if (g.failed) |err| return err;
+    }
+
+    // Keeps the frame's first failure; the draws after it go on.
+    fn keep(g: *Gpu, result: Error!void) void {
+        result catch |err| {
+            if (g.failed == null) g.failed = err;
+        };
+    }
+
+    // An RGBA texture drawn pixel for pixel, blended as every draw is.
+    fn texture(r: *sdl.Renderer, w: c_int, h: c_int, blend: BlendMode) zplatform.Error!*sdl.Texture {
+        const tex = try r.createTexture(.{ .format = .rgba32, .width = w, .height = h });
+        errdefer tex.destroy();
+        try tex.setScaleMode(.nearest);
+        try tex.setBlendMode(blend);
+        return tex;
     }
 
     pub fn backend(g: *Gpu) render.Backend {
@@ -90,22 +109,19 @@ pub const Gpu = struct {
         g.w = w;
         g.h = h;
         const a = ground.a;
-        _ = c.SDL_SetRenderDrawBlendMode(g.r, c.SDL_BLENDMODE_NONE);
-        _ = c.SDL_SetRenderDrawColor(g.r, mul(ground.r, a), mul(ground.g, a), mul(ground.b, a), a);
-        _ = c.SDL_RenderClear(g.r);
-        _ = c.SDL_SetRenderDrawBlendMode(g.r, g.blend);
+        g.keep(g.r.setDrawBlendMode(.none));
+        g.keep(g.r.setDrawColor(.{ .r = mul(ground.r, a), .g = mul(ground.g, a), .b = mul(ground.b, a), .a = a }));
+        g.keep(g.r.clear());
+        g.keep(g.r.setDrawBlendMode(g.blend));
     }
 
     fn atlasUpload(ptr: *anyopaque, r: Rect, pixels: []const u8) void {
         const g = self(ptr);
         const n = @as(usize, r.w) * r.h;
-        g.scratch.resize(g.gpa, n * 4) catch |err| {
-            std.log.warn("glyphs not uploaded: {t}", .{err});
-            return;
-        };
+        g.scratch.resize(g.gpa, n * 4) catch |err| return g.keep(err);
         for (0..n) |i| g.scratch.items[i * 4 ..][0..4].* = .{ 255, 255, 255, pixels[i] };
         // SDL keeps the draws queued before an update ahead of it
-        _ = c.SDL_UpdateTexture(g.atlas, &sdlRect(r), g.scratch.items.ptr, @intCast(r.w * 4));
+        g.keep(g.atlas.update(sdlRect(r), g.scratch.items, @intCast(r.w * 4)));
     }
 
     fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) void {
@@ -113,64 +129,64 @@ pub const Gpu = struct {
         uploaded += 1;
         uploaded_bytes += rgba.len;
         if (g.images.getPtr(key)) |held| if (held.w == w and held.h == h) {
-            _ = c.SDL_UpdateTexture(held.tex, null, rgba.ptr, @intCast(w * 4));
-            return;
+            return g.keep(held.tex.update(null, rgba, @intCast(w * 4)));
         };
-        const tex = c.SDL_CreateTexture(g.r, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_STATIC, @intCast(w), @intCast(h)) orelse return;
-        _ = c.SDL_SetTextureScaleMode(tex, c.SDL_SCALEMODE_NEAREST);
-        _ = c.SDL_SetTextureBlendMode(tex, g.blend);
-        _ = c.SDL_UpdateTexture(tex, null, rgba.ptr, @intCast(w * 4));
-        if (g.images.fetchRemove(key)) |old| c.SDL_DestroyTexture(old.value.tex);
-        g.images.put(g.gpa, key, .{ .tex = tex, .w = w, .h = h }) catch c.SDL_DestroyTexture(tex);
+        g.keep(g.newImage(key, w, h, rgba));
+    }
+
+    fn newImage(g: *Gpu, key: u64, w: u32, h: u32, rgba: []const u8) Error!void {
+        const tex = try texture(g.r, @intCast(w), @intCast(h), g.blend);
+        errdefer tex.destroy();
+        try tex.update(null, rgba, @intCast(w * 4));
+        const slot = try g.images.getOrPut(g.gpa, key);
+        if (slot.found_existing) slot.value_ptr.tex.destroy();
+        slot.value_ptr.* = .{ .tex = tex, .w = w, .h = h };
     }
 
     fn drop(ptr: *anyopaque, key: u64) void {
         const g = self(ptr);
-        if (g.images.fetchRemove(key)) |old| c.SDL_DestroyTexture(old.value.tex);
+        if (g.images.fetchRemove(key)) |old| old.value.tex.destroy();
     }
 
     fn rect(ptr: *anyopaque, r: Rect, color: Color) void {
         const g = self(ptr);
-        _ = c.SDL_SetRenderDrawColor(g.r, color.r, color.g, color.b, color.a);
-        _ = c.SDL_RenderFillRect(g.r, &frect(r));
+        g.keep(g.r.setDrawColor(.{ .r = color.r, .g = color.g, .b = color.b, .a = color.a }));
+        g.keep(g.r.renderFillRect(frect(r)));
     }
 
     fn glyph(ptr: *anyopaque, src: Rect, dst: Rect, color: Color) void {
         const g = self(ptr);
-        _ = c.SDL_SetTextureColorMod(g.atlas, color.r, color.g, color.b);
-        _ = c.SDL_SetTextureAlphaMod(g.atlas, color.a);
-        _ = c.SDL_RenderTexture(g.r, g.atlas, &frect(src), &frect(dst));
+        g.keep(g.atlas.setColorMod(color.r, color.g, color.b));
+        g.keep(g.atlas.setAlphaMod(color.a));
+        g.keep(g.r.renderTexture(g.atlas, frect(src), frect(dst)));
     }
 
     fn quad(ptr: *anyopaque, key: u64, src: Rect, dst: Rect) void {
         const g = self(ptr);
         const held = g.images.get(key) orelse return;
-        _ = c.SDL_RenderTexture(g.r, held.tex, &frect(src), &frect(dst));
+        g.keep(g.r.renderTexture(held.tex, frect(src), frect(dst)));
     }
 
     fn present(ptr: *anyopaque) void {
         const g = self(ptr);
         if (g.want_snap) {
             g.want_snap = false;
-            g.read();
+            g.keep(g.read());
         }
-        _ = c.SDL_RenderPresent(g.r);
+        g.keep(g.r.present());
     }
 
     // The frame as drawn, before it is presented, into `snap`.
-    fn read(g: *Gpu) void {
-        const surface = c.SDL_RenderReadPixels(g.r, null) orelse return;
-        defer c.SDL_DestroySurface(surface);
-        const rgba = c.SDL_ConvertSurface(surface, c.SDL_PIXELFORMAT_RGBA32) orelse return;
-        defer c.SDL_DestroySurface(rgba);
-        const w: u32 = @intCast(rgba.*.w);
-        const h: u32 = @intCast(rgba.*.h);
-        g.snap.resize(g.gpa, @as(usize, w) * h) catch |err| {
-            std.log.warn("the frame not kept: {t}", .{err});
-            return;
-        };
-        const pitch: usize = @intCast(rgba.*.pitch);
-        const bytes: [*]const u8 = @ptrCast(rgba.*.pixels.?); // safe: the surface's pixels, RGBA32 as converted
+    fn read(g: *Gpu) Error!void {
+        const surface = try g.r.readPixels(null);
+        defer surface.destroy();
+        const rgba = try surface.convert(.rgba32, .{});
+        defer rgba.destroy();
+        const bytes = rgba.getPixels() orelse return;
+        const w: u32 = @intCast(rgba.getWidth());
+        const h: u32 = @intCast(rgba.getHeight());
+        const pitch: usize = @intCast(rgba.getPitch());
+        try g.snap.resize(g.gpa, @as(usize, w) * h);
         for (0..h) |y| for (0..w) |x| {
             const p = bytes[y * pitch + x * 4 ..][0..4];
             g.snap.items[y * w + x] = (@as(u32, p[3]) << 24) | (@as(u32, p[0]) << 16) | (@as(u32, p[1]) << 8) | p[2];
@@ -180,11 +196,11 @@ pub const Gpu = struct {
     }
 };
 
-fn sdlRect(r: Rect) c.SDL_Rect {
+fn sdlRect(r: Rect) zplatform.rect.Rect {
     return .{ .x = r.x, .y = r.y, .w = @intCast(r.w), .h = @intCast(r.h) };
 }
 
-fn frect(r: Rect) c.SDL_FRect {
+fn frect(r: Rect) zplatform.rect.FRect {
     return .{ .x = @floatFromInt(r.x), .y = @floatFromInt(r.y), .w = @floatFromInt(r.w), .h = @floatFromInt(r.h) };
 }
 

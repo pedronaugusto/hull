@@ -17,10 +17,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Platforms
 
 - The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is `hull-protocol` alone, and asking for the runner there stops the build naming why.
-- A macOS target with the host's architecture and ABI is built as the host's however it is named (`-Dtarget=aarch64-macos` on an Apple silicon Mac): SDL3 is given the host SDK's paths and keeps the target as asked, where it refused it as a cross build.
+- A macOS target builds on a Mac, for either architecture and however it is named (`-Dtarget=aarch64-macos` on an Apple silicon Mac), with Apple's SDK as `xcrun` finds it.
 
 ### Changed
 
+- The window is on [zplatform](https://github.com/pedronaugusto/zplatform) 0.1.0, SDL 3.4.22 built from source, in
+  place of castholm's SDL 3.4.18 called through its translated header. What SDL refuses is an error with SDL's
+  message: a window, a renderer or text input that cannot start ends hull with it, where some were passed over; a
+  frame not drawn whole is logged, once a run of them; a lost graphics device ends the window.
 - Requires Zig 0.17.1 (`minimum_zig_version`).
 - Pins aegis 0.5.2, strand 0.16.2, conduit 0.11.3, whose `Channel.open` takes the `std.Io`, and ztypeset 0.3.0;
   development on preflight 0.23.4 and shakedown 0.8.3, and the workflow generated for its ci, release and nightly

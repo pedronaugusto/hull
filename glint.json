@@ -5,7 +5,7 @@
       "rules": [
         "P007"
       ],
-      "reason": "libghostty-vt's and SDL3's C headers as translate-c writes them: the one import of each, and nothing else"
+      "reason": "libghostty-vt's C header as translate-c writes it: its one import, and nothing else"
     },
     {
       "file": "src/themes_table.zig",
@@ -27,13 +27,6 @@
         "P007"
       ],
       "reason": "the frame read from libghostty-vt's render state and picture store, through its C out-parameters"
-    },
-    {
-      "file": "src/gpu.zig",
-      "rules": [
-        "P007"
-      ],
-      "reason": "SDL's renderer: the frame read back from a surface's pixels"
     },
     {
       "file": "src/font.zig",

@@ -72,7 +72,7 @@ HULL_DIAG=1 ./zig-out/bin/hull --app DIR    # memory every two seconds, and the 
   the same on the CPU, for PNGs.
 - `src/Program.zig`: the program on conduit's pseudo-terminal, its process tree ended with it, its output and
   channel read on tasks of their own.
-- `src/window.zig`: SDL3's window and its events; `keys.zig` its keys as libghostty's.
+- `src/window.zig`: SDL3's window and its events, through zplatform; `keys.zig` its keys as libghostty's.
 - `src/font.zig`: ztypeset faces, the cell, glyph rasters.
 - `src/settings.zig` and `protocol/hull_protocol.zig`: hull's settings and the channel a program sees them on.
 - `tools/bundle.zig`: the bundler `addApp` runs; `examples/hello`: an app as a program's build makes one.

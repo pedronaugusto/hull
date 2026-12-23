@@ -22,9 +22,10 @@
             .hash = "ztypeset-0.3.0-6GHizmwQHQEHJiScVi07vNhTQ7xDpJxvo3rhJ8GhRZS7",
             .lazy = true,
         },
-        .sdl = .{
-            .url = "git+https://github.com/castholm/SDL?ref=v0.6.0%2B3.4.18#dbcb19aa3583c318556ecae3ecbeb29b102d37c5",
-            .hash = "sdl-0.6.0+3.4.18-SDL--p-gqAGWpnfTLlhs0dgjDtc4P4_CHeNLGY_SX_Fv",
+        // the window, its events and its renderer: SDL3, built from source
+        .zplatform = .{
+            .url = "git+https://github.com/pedronaugusto/zplatform?ref=v0.1.0#d401cdd4a99ec8be7b1b5aca1c3737a65ccb8116",
+            .hash = "zplatform-0.1.0-DkcOWWcdLwCPqEFPY1cCiKaCJXt8kEX3K50tkZ6Tu6ID",
             .lazy = true,
         },
         // libghostty-vt: Ghostty's zig-0.17 branch, as the family's packages take it until its port merges

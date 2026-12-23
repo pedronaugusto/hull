@@ -5,5 +5,3 @@
 
 /// libghostty-vt's: the terminal, and its key types.
 pub const ghostty = @import("vt");
-/// SDL3's: the window (window.zig) and its renderer (gpu.zig).
-pub const sdl = @import("sdl");

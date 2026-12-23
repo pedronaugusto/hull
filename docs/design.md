@@ -23,15 +23,16 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
    supplies what the C library leaves to its embedder: PNG decoding, the answers to the program's queries, the
    theme as the terminal's defaults. Built.
 3. **render**: a frame as draws against a narrow backend: a glyph atlas, images, rectangles, quads, present.
-   - `gpu.zig` is that backend on SDL3's renderer: Metal on macOS, Direct3D on Windows, Vulkan on Linux. A picture
-     keeps its texture and takes new pixels in place. Built.
+   - `gpu.zig` is that backend on SDL3's renderer, through zplatform: Metal on macOS, Direct3D on Windows, Vulkan on
+     Linux. A picture keeps its texture and takes new pixels in place. A frame's first failure is kept and told once
+     the frame is over, and the next change draws again: macOS may have no drawable to give for a moment. Built.
    - `cpu.zig` is the same on the CPU, for headless frames and tests. Built.
    - A console backend on the family's own rendering framework is a later addition behind the same interface.
 4. **program**: conduit's pseudo-terminal and child (`Program.zig`): a session of its own on POSIX, a pseudoconsole
    in passthrough on Windows, and everything it starts ended with it. Its output and its channel are read on
    `std.Io` tasks into queues the loop takes from, and wake it. Built.
-5. **window**: SDL3's window and events: keys with their text, input methods, macOS's own full screen, the window's
-   pixel density. Built on macOS.
+5. **window**: SDL3's window and events, through zplatform: keys with their text, input methods, macOS's own full
+   screen, the window's pixel density. Built on macOS.
 6. **settings**: hull's own, declared, applied live and kept per app (`hull-settings.json`). Built.
 7. **packaging**: `addApp` from the app's build, and the bundler it runs where the app is built. Built for macOS.
 
