@@ -1,4 +1,5 @@
 const std = @import("std");
+const zon = @import("build.zig.zon");
 
 /// hull: a terminal program in a native window of its own, shipped as an
 /// app. What a program's build takes from it:
@@ -290,6 +291,8 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     const aegis = deps.aegis;
     const conduit = deps.conduit;
     const vt_h = vtHeader(b, ghostty, target, optimize);
+    const stamped = b.addOptions();
+    stamped.addOption([]const u8, "version", zon.version);
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -306,6 +309,7 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
             .{ .name = "conduit", .module = conduit.module("conduit") },
             .{ .name = "aperture", .module = deps.aperture.module("aperture") },
             .{ .name = "ensign", .module = deps.ensign.module("ensign") },
+            .{ .name = "hull_options", .module = stamped.createModule() },
         },
     });
     const terminal = ghostty.artifact("ghostty-vt-static");

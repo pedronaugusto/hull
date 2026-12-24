@@ -10,7 +10,8 @@ const config = @import("config.zig");
 const title_mod = @import("title.zig");
 const Program = @import("Program.zig");
 
-pub const version = "0.0.0";
+/// The version of `build.zig.zon`, which `--version`, `TERM_PROGRAM_VERSION` and the protocol's hello give.
+pub const version = @import("hull_options").version;
 pub const xtversion = "hull " ++ version;
 
 pub const Vt = struct {
