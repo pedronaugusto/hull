@@ -74,7 +74,7 @@ pub fn main(init: std.process.Init) !void {
         try headless.run(gpa, io, &s, .{ .out = out, .at = cli.at, .also = cli.also, .presses = presses, .fullscreen = cli.fullscreen });
         return;
     }
-    try window.run(gpa, app, bytes, fallback.items, argv, init.environ_map, init.environ_map.get("HOME"), .{
+    try window.run(gpa, .{ .app = app, .bytes = bytes, .fallback = fallback.items, .argv = argv, .env = init.environ_map, .cwd = init.environ_map.get("HOME") }, .{
         .snap = init.environ_map.get("HULL_SNAP"),
         .diag = init.environ_map.get("HULL_DIAG") != null,
         .io = io,
@@ -141,4 +141,5 @@ test {
     _ = @import("settings.zig");
     _ = @import("Program.zig");
     _ = @import("headless.zig");
+    _ = @import("window_test.zig");
 }

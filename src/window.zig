@@ -63,65 +63,24 @@ const Win = struct {
 
 var win: *Win = undefined;
 
-pub fn run(gpa: std.mem.Allocator, app: config.App, bytes: font.Fonts.Bytes, fallback: []const []const u8, argv: []const []const u8, env: *const std.process.Environ.Map, cwd: ?[]const u8, opts: Options) !void {
-    const t_main = now(opts.io);
-    const name = try gpa.dupeSentinel(u8, app.name, 0);
-    defer gpa.free(name);
-    const version = try gpa.dupeSentinel(u8, app.version, 0);
-    defer gpa.free(version);
-    const id = try gpa.dupeSentinel(u8, app.id, 0);
-    defer gpa.free(id);
-    // the app's own name in the menu and the Dock, never hull's
-    try zplatform.app.setMetadata(.{ .name = name, .version = version, .identifier = id });
-    zplatform.hints.set(zplatform.c.hints.SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "1", .{}) catch log.debug("full screen as the environment's own hint has it", .{});
-    zplatform.init(.{ .video = true }) catch |err| {
-        sayWhy();
-        return err;
-    };
-    defer zplatform.quit();
+/// What the window runs: the app, its faces, and its program with its environment and where it starts.
+pub const Start = struct {
+    app: config.App,
+    bytes: font.Fonts.Bytes,
+    fallback: []const []const u8 = &.{},
+    argv: []const []const u8,
+    env: *const std.process.Environ.Map,
+    cwd: ?[]const u8 = null,
+};
+
+/// The window, from its first frame to its close.
+pub fn run(gpa: std.mem.Allocator, start: Start, opts: Options) !void {
+    var loop: Loop = undefined;
+    try loop.open(gpa, start, opts);
+    defer loop.close();
     errdefer sayWhy();
-
-    const window = try video.createWindow(.{
-        .title = name,
-        .width = 800,
-        .height = 600,
-        .flags = .{ .high_pixel_density = true, .transparent = true, .hidden = true, .resizable = app.window.resizable },
-    });
-    defer window.destroy();
-    const renderer = try zplatform.render.createRenderer(window, .{ .vsync = @fromBackingInt(1) });
-    defer renderer.destroy();
-    const t_window = now(opts.io);
-
-    var s: Session = undefined;
-    try s.init(gpa, opts.io, app, bytes, fallback, try window.getPixelDensity());
-    defer s.deinit();
-    try fit(window, &s, app.window);
-    try window.show();
-
-    var gpu = try Gpu.init(gpa, renderer);
-    defer gpu.deinit();
-    var r = render.Renderer.init(gpa, gpu.backend());
-    defer r.deinit();
-
-    var st = settings_mod.Settings.init(gpa, app.terminal);
-    defer st.deinit();
-    st.load(opts.io, env, app.id);
-    try st.applyLoaded(&s);
-    var wake_event = (events.register(1) orelse return error.NoEventType).first;
-    try s.spawn(argv, env, cwd, .{ .context = &wake_event, .call = wake });
-    st.hello(&s);
-    if (st.fullscreen) fullscreen(window, true);
-    try keyboard.startTextInput(window, .{});
-
-    var loop: Loop = .{ .gpa = gpa, .app = app, .window = window, .s = &s, .st = &st, .gpu = &gpu, .r = &r, .opts = opts, .t_main = t_main, .w = .{ .s = &s, .app = app, .diag = opts.diag } };
-    defer {
-        loop.w.latencies.deinit(gpa);
-        loop.w.draws.deinit(gpa);
-    }
-    win = &loop.w;
-    loop.snapAt(opts.snap);
     while (try loop.turn()) {}
-    if (opts.diag) report(gpa, &loop.w, &s, t_main, t_window);
+    if (opts.diag) report(gpa, &loop);
 }
 
 // SDL's last message, for a failure that ends hull: the error it returns has no words of its own.
@@ -153,16 +112,19 @@ fn points(px: u32, scale: f32) c_int {
 
 /// One turn of the window after another: its events, the program's output, its size and settings, and a frame
 /// when something changed.
-const Loop = struct {
+pub const Loop = struct {
     gpa: std.mem.Allocator,
     app: config.App,
-    window: *video.Window,
-    s: *Session,
-    st: *settings_mod.Settings,
-    gpu: *Gpu,
-    r: *render.Renderer,
     opts: Options,
     t_main: Instant,
+    t_window: Instant,
+    window: *video.Window,
+    renderer: *zplatform.render.Renderer,
+    s: Session,
+    st: settings_mod.Settings,
+    gpu: Gpu,
+    r: render.Renderer,
+    wake_event: events.EventType,
     w: Win,
     snap_at: ?f64 = null,
     snap_path: []const u8 = "",
@@ -174,6 +136,87 @@ const Loop = struct {
     /// Room for the events of a drain.
     buffer: [64]events.Event = undefined,
 
+    /// SDL started, the window shown and the program running in it. `l` stays where it is until `close`: the
+    /// terminal, the renderer and the program's tasks point into it.
+    pub fn open(l: *Loop, gpa: std.mem.Allocator, start: Start, opts: Options) !void {
+        const app = start.app;
+        const t_main = now(opts.io);
+        const name = try gpa.dupeSentinel(u8, app.name, 0);
+        defer gpa.free(name);
+        const version = try gpa.dupeSentinel(u8, app.version, 0);
+        defer gpa.free(version);
+        const id = try gpa.dupeSentinel(u8, app.id, 0);
+        defer gpa.free(id);
+        // the app's own name in the menu and the Dock, never hull's
+        try zplatform.app.setMetadata(.{ .name = name, .version = version, .identifier = id });
+        zplatform.hints.set(zplatform.c.hints.SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "1", .{}) catch log.debug("full screen as the environment's own hint has it", .{});
+        zplatform.init(.{ .video = true }) catch |err| {
+            sayWhy();
+            return err;
+        };
+        errdefer zplatform.quit();
+        errdefer sayWhy();
+
+        const window = try video.createWindow(.{
+            .title = name,
+            .width = 800,
+            .height = 600,
+            .flags = .{ .high_pixel_density = true, .transparent = true, .hidden = true, .resizable = app.window.resizable },
+        });
+        errdefer window.destroy();
+        const renderer = try zplatform.render.createRenderer(window, .{ .vsync = @fromBackingInt(1) });
+        errdefer renderer.destroy();
+        l.* = .{
+            .gpa = gpa,
+            .app = app,
+            .opts = opts,
+            .t_main = t_main,
+            .t_window = now(opts.io),
+            .window = window,
+            .renderer = renderer,
+            .s = undefined,
+            .st = undefined,
+            .gpu = undefined,
+            .r = undefined,
+            .wake_event = undefined,
+            .w = .{ .s = &l.s, .app = app, .diag = opts.diag },
+        };
+        try l.s.init(gpa, opts.io, app, start.bytes, start.fallback, try window.getPixelDensity());
+        errdefer l.s.deinit();
+        try fit(window, &l.s, app.window);
+        try window.show();
+
+        l.gpu = try .init(gpa, renderer);
+        errdefer l.gpu.deinit();
+        l.r = .init(gpa, l.gpu.backend());
+        errdefer l.r.deinit();
+
+        l.st = .init(gpa, app.terminal);
+        errdefer l.st.deinit();
+        l.st.load(opts.io, start.env, app.id);
+        try l.st.applyLoaded(&l.s);
+        l.wake_event = (events.register(1) orelse return error.NoEventType).first;
+        try l.s.spawn(start.argv, start.env, start.cwd, .{ .context = &l.wake_event, .call = wake });
+        l.st.hello(&l.s);
+        if (l.st.fullscreen) fullscreen(window, true);
+        try keyboard.startTextInput(window, .{});
+        win = &l.w;
+        l.snapAt(opts.snap);
+    }
+
+    /// The program ended, the window gone and SDL stopped.
+    pub fn close(l: *Loop) void {
+        l.w.latencies.deinit(l.gpa);
+        l.w.draws.deinit(l.gpa);
+        l.st.deinit();
+        l.r.deinit();
+        l.gpu.deinit();
+        l.s.deinit();
+        l.renderer.destroy();
+        l.window.destroy();
+        zplatform.quit();
+    }
+
     // HULL_SNAP: "path@seconds".
     fn snapAt(l: *Loop, spec: ?[]const u8) void {
         const at = spec orelse return;
@@ -183,7 +226,7 @@ const Loop = struct {
     }
 
     /// A turn; false once the window is to close.
-    fn turn(l: *Loop) !bool {
+    pub fn turn(l: *Loop) !bool {
         if (!try l.take()) return false;
         flushPending();
         l.memory();
@@ -256,7 +299,7 @@ const Loop = struct {
 
     // The window's size, the settings channel, full screen and the title.
     fn state(l: *Loop) zplatform.Error!void {
-        const s = l.s;
+        const s = &l.s;
         const size = try l.window.getSizeInPixels();
         const w: u32 = @intCast(size.w); // safe: a window's pixels are never negative
         const h: u32 = @intCast(size.h); // safe: as above
@@ -303,7 +346,7 @@ const Loop = struct {
         }
         l.w.dirty = false;
         const t0 = now(l.opts.io);
-        _ = l.s.draw(l.r);
+        _ = l.s.draw(&l.r);
         l.drawn(l.gpu.finish());
         const t1 = now(l.opts.io);
         l.w.draws.append(l.gpa, t0.saturatingDurationTo(t1)) catch log.debug("a frame's time not kept: the report is short, the frame is not", .{});
@@ -333,21 +376,21 @@ fn mb(bytes: u64) f64 {
     return @as(f64, @floatFromInt(bytes)) / 1048576;
 }
 
-fn report(gpa: std.mem.Allocator, w: *Win, s: *Session, t_main: Instant, t_window: Instant) void {
+fn report(gpa: std.mem.Allocator, l: *Loop) void {
     var buf: std.Io.Writer.Allocating = .init(gpa);
     defer buf.deinit();
-    reportTo(&buf.writer, w, s, t_main, t_window) catch |err| {
+    reportTo(&buf.writer, l) catch |err| {
         log.warn("the report not written: {t}", .{err});
         return;
     };
     log.info("{s}", .{buf.written()});
 }
 
-fn reportTo(o: *std.Io.Writer, w: *Win, s: *Session, t_main: Instant, t_window: Instant) !void {
-    try o.print("hull (SDL3, {s}): {d}x{d} cells, window in {d:.1} ms\n", .{ video.getCurrentDriver() orelse "?", s.vt.cols, s.vt.rows, seconds(t_main, t_window) * 1000 });
-    try diag.stat(o, "key to frame", w.latencies.items);
-    try diag.stat(o, "draw + present", w.draws.items);
-    if (diag.usage(diag.getpid())) |ru| try o.print("memory: {d:.1} MB footprint, {d:.1} MB resident\n", .{ @as(f64, @floatFromInt(ru.phys_footprint)) / 1048576, @as(f64, @floatFromInt(ru.resident_size)) / 1048576 });
+fn reportTo(o: *std.Io.Writer, l: *Loop) !void {
+    try o.print("hull (SDL3, {s}): {d}x{d} cells, window in {d:.1} ms\n", .{ video.getCurrentDriver() orelse "?", l.s.vt.cols, l.s.vt.rows, seconds(l.t_main, l.t_window) * 1000 });
+    try diag.stat(o, "key to frame", l.w.latencies.items);
+    try diag.stat(o, "draw + present", l.w.draws.items);
+    if (diag.usage(diag.getpid())) |ru| try o.print("memory: {d:.1} MB footprint, {d:.1} MB resident\n", .{ mb(ru.phys_footprint), mb(ru.resident_size) });
 }
 
 // SDL's event queue takes events from any task.
