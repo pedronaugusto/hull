@@ -43,6 +43,9 @@ const piece = 16 * 1024;
 /// How long after the program's own end what it wrote may still come, where something it left running holds its
 /// terminal open.
 const last_words: Span = .literal("100ms");
+/// How long a blinking cursor is shown, and then not.
+const blink: Span = .literal("600ms");
+const blink_whole: Span = .literal("1200ms");
 
 pub const Session = struct {
     gpa: std.mem.Allocator,
@@ -59,6 +62,11 @@ pub const Session = struct {
     ended: bool = false,
     /// Whether the last `pump` stopped at its time with more to read.
     behind: bool = false,
+    /// When the cursor's blinking last began, shown: with the program's output and with a key, so it is there where
+    /// something is going on.
+    blink_from: Instant,
+    /// Whether the window is the one typed to: in another a cursor does not blink.
+    focused: bool = true,
     /// When the program was first seen to have ended with its terminal still open.
     gone_at: ?Instant = null,
     /// Device pixels per point.
@@ -84,6 +92,7 @@ pub const Session = struct {
             .font_bytes = font_bytes,
             .fallback = fallback,
             .scale = scale,
+            .blink_from = now(io),
             .layout = undefined,
             .w = 0,
             .h = 0,
@@ -168,6 +177,7 @@ pub const Session = struct {
                 return s.ended;
             }
             s.output_bytes += n;
+            s.blink_from = start;
             s.vt.feed(buf[0..n]);
             if (start.saturatingDurationTo(now(s.io)).compare(reading) != .lt) {
                 s.behind = true;
@@ -251,13 +261,33 @@ pub const Session = struct {
 
     pub fn key(s: *Session, k: vt_mod.Key) void {
         var buf: [128]u8 = undefined;
+        s.blink_from = now(s.io);
         const out = s.vt.encodeKey(k, &buf);
         if (out.len > 0) s.send(out) else if (k.text.len > 0 and k.action != .release) s.send(k.text);
     }
 
     pub fn focus(s: *Session, focused: bool) void {
         var buf: [16]u8 = undefined;
+        s.focused = focused;
+        s.blink_from = now(s.io);
         s.send(s.vt.encodeFocus(focused, &buf));
+    }
+
+    /// Whether a cursor that blinks is in its half that is shown.
+    pub fn cursorShown(s: *const Session, at: Instant) bool {
+        return !s.focused or s.blinked(at).compare(blink) == .lt;
+    }
+
+    /// How long until `cursorShown` changes.
+    pub fn untilBlink(s: *const Session, at: Instant) Span {
+        const phase = s.blinked(at);
+        return (if (phase.compare(blink) == .lt) blink else blink_whole).saturatingSub(phase);
+    }
+
+    // How far the cursor is in its blinking: shown for `blink`, and then not for as long.
+    fn blinked(s: *const Session, at: Instant) Span {
+        // a time since a moment past, by a length that is not zero
+        return s.blink_from.saturatingDurationTo(at).mod(blink_whole) catch .fromRaw(0);
     }
 
     /// Draws and presents a frame through `r`.
@@ -266,6 +296,7 @@ pub const Session = struct {
             r.resetGlyphs();
             r.epoch = s.font_epoch;
         }
+        r.cursor_shown = s.cursorShown(now(s.io));
         return r.draw(&s.vt, &s.fonts, s.w, s.h, s.layout);
     }
 };

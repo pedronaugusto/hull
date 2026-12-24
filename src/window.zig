@@ -244,17 +244,26 @@ pub const Loop = struct {
         return true;
     }
 
-    // Every event waiting, a key held for its text until the next; false on quitting. With nothing to draw and no
-    // output left to read it waits for the first, up to half a second.
+    // Every event waiting, a key held for its text until the next; false on quitting. With nothing else to do it
+    // waits for the first.
     fn take(l: *Loop) !bool {
-        if (!l.w.dirty and !l.s.behind) {
-            const first = try events.waitTimeout(l.opts.io, .{ .duration = .{ .raw = idle.toIoDuration(), .clock = .awake } }) orelse return true;
+        if (l.patience()) |most| {
+            const first = try events.waitTimeout(l.opts.io, .{ .duration = .{ .raw = most.toIoDuration(), .clock = .awake } }) orelse return true;
             // before the drain: its pump frees the text of an event taken earlier
             if (!try l.handle(&first)) return false;
         }
         var batch = try events.drain(&l.buffer);
         while (batch.next()) |event| if (!try l.handle(event)) return false;
         return true;
+    }
+
+    /// How long to wait for something to happen: until a blinking cursor's next change, half a second at most; null
+    /// with a frame to draw or output left to read.
+    pub fn patience(l: *Loop) ?Span {
+        if (l.w.dirty or l.s.behind) return null;
+        if (!l.r.blinks or !l.s.focused) return idle;
+        const next = l.s.untilBlink(now(l.opts.io));
+        return if (next.compare(idle) == .lt) next else idle;
     }
 
     // One event; false on quitting.
@@ -352,6 +361,7 @@ pub const Loop = struct {
             l.gpu.want_snap = true;
             l.w.dirty = true;
         };
+        if (l.r.blinks and l.s.cursorShown(now(l.opts.io)) != l.r.cursor_shown) l.w.dirty = true;
         if (!l.w.dirty or hold) {
             // with more of the update to read, reading it is what ends the hold
             if (hold and !l.s.behind) zplatform.timer.delay(held.toIoDuration());

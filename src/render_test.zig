@@ -1,6 +1,7 @@
 //! Frames of a terminal with no program and no window: what is fed to it, drawn by the CPU's backend.
 const std = @import("std");
 const Cpu = @import("cpu.zig").Cpu;
+const config = @import("config.zig");
 const font = @import("font.zig");
 const render = @import("render.zig");
 const Session = @import("session.zig").Session;
@@ -14,7 +15,11 @@ const Rig = struct {
     r: render.Renderer,
 
     fn init(rig: *Rig) !void {
-        try rig.s.init(gpa, testing.io, .{ .window = .{ .cols = 20, .rows = 4 } }, font.Fonts.default_bytes, &.{}, 1);
+        try rig.with(.{});
+    }
+
+    fn with(rig: *Rig, terminal: config.Terminal) !void {
+        try rig.s.init(gpa, testing.io, .{ .window = .{ .cols = 20, .rows = 4 }, .terminal = terminal }, font.Fonts.default_bytes, &.{}, 1);
         errdefer rig.s.deinit();
         rig.cpu = try .init(gpa);
         rig.r = .init(gpa, rig.cpu.backend());
@@ -112,4 +117,48 @@ test "a glyph or a picture the backend could not take is given to it again with 
         try testing.expectEqual(@as(u32, 1), next.glyphs + next.images);
         try testing.expectEqual(@as(u32, 0), rig.draw("").uploads);
     }
+}
+
+// The pixel in the middle of the cell at `col`, on the first row.
+fn middle(rig: *Rig, col: u32) u32 {
+    const lay = rig.s.layout;
+    return rig.cpu.canvas.row(lay.pad_y + lay.cell_h / 2)[lay.pad_x + col * lay.cell_w + lay.cell_w / 2];
+}
+
+test "a cursor set to blink is drawn half of the time, and a steady one all of it" {
+    for ([_]bool{ true, false }) |blinks| {
+        var rig: Rig = undefined;
+        try rig.with(.{ .cursor_blink = blinks });
+        defer rig.deinit();
+        _ = rig.draw("\x1b[?25h\x1b[H");
+        const ground = middle(&rig, 5);
+        try testing.expect(middle(&rig, 0) != ground);
+        rig.s.blink_from = .fromRaw(rig.s.blink_from.raw() - 700 * std.time.ns_per_ms);
+        _ = rig.draw("");
+        try testing.expectEqual(blinks, middle(&rig, 0) == ground);
+        // a key shows it again
+        rig.s.key(@import("presses.zig").named("a").?);
+        _ = rig.draw("");
+        try testing.expect(middle(&rig, 0) != ground);
+    }
+}
+
+test "bold text is in the bright one of its colour only where the app asks for it" {
+    for ([_]bool{ true, false }) |bright| {
+        var rig: Rig = undefined;
+        try rig.with(.{ .bold_is_bright = bright, .palette = &.{ .{ .index = 1, .color = "#010203" }, .{ .index = 9, .color = "#0a0b0c" } } });
+        defer rig.deinit();
+        // full blocks: bold red, red, and bold red as the ground of an inverted cell
+        _ = rig.draw("\x1b[1;31m\u{2588}\x1b[22m\u{2588}\x1b[1;7m \x1b[0m");
+        const bold: u32 = if (bright) 0xff0a0b0c else 0xff010203;
+        try testing.expectEqual([3]u32{ bold, 0xff010203, bold }, [3]u32{ middle(&rig, 0), middle(&rig, 1), middle(&rig, 2) });
+    }
+}
+
+test "every colour of the palette is the app's to set" {
+    var rig: Rig = undefined;
+    try rig.with(.{ .palette = &.{ .{ .index = 200, .color = "#0a0b0c" }, .{ .index = 255, .color = "#010203" } } });
+    defer rig.deinit();
+    _ = rig.draw("\x1b[38;5;200m\u{2588}\x1b[38;5;255m\u{2588}");
+    try testing.expectEqual([2]u32{ 0xff0a0b0c, 0xff010203 }, [2]u32{ middle(&rig, 0), middle(&rig, 1) });
 }

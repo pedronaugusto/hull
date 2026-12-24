@@ -84,3 +84,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Where a program's start fails for want of a thread, the threads already started end before their memory is freed.
 - An app's own colours stay over its theme when the player comes back to it from another, and a program that asks whether
   the terminal is dark is answered by the background drawn, the app's own included.
+- `cursor_blink`, `bold_is_bright` and the palette's entries 16 to 255 do what they say: hull.zon took them and nothing
+  came of them. A program that asks for a blinking cursor has one too.

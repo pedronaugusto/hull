@@ -87,12 +87,14 @@ pub const Terminal = struct {
     /// whole; a picture's transparent ground shows this same background.
     background_opacity: u8 = 100,
     cursor_style: CursorStyle = .block,
+    /// Whether the cursor blinks where the program does not say.
     cursor_blink: bool = false,
     /// Option as Alt on macOS (Ghostty's macos-option-as-alt).
     option_as_alt: bool = true,
     /// Rows kept above the screen; a full-screen program keeps none.
     scrollback: u32 = 0,
-    /// Draw bold text in the bright colours (Ghostty's bold-is-bright).
+    /// Draw bold text in the bright one of its colour, where that is one
+    /// of the first eight (Ghostty's bold-is-bright).
     bold_is_bright: bool = false,
 };
 
@@ -205,9 +207,7 @@ pub fn colors(t: Terminal) !theme.Colors {
     if (t.background) |s| out.background = try rgb(s);
     if (t.foreground) |s| out.foreground = try rgb(s);
     if (t.cursor_color) |s| out.cursor = try rgb(s);
-    for (t.palette) |p| if (p.index < 16) {
-        out.palette[p.index] = try rgb(p.color);
-    };
+    for (t.palette) |p| out.palette[p.index] = try rgb(p.color);
     return out;
 }
 

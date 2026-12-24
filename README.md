@@ -104,6 +104,7 @@ The app sets everything; nothing is read from the user's terminal configuration.
 | `terminal.background_opacity` (80..100, windowed only) | `background-opacity` |
 | `terminal.padding_x`, `padding_y` (always balanced) | `window-padding-x/-y`, `window-padding-balance` |
 | `terminal.cursor_style`, `cursor_blink` | `cursor-style`, `cursor-style-blink` |
+| `terminal.bold_is_bright` (off) | `bold-is-bright` |
 | `terminal.option_as_alt` | `macos-option-as-alt` |
 | `terminal.scrollback` | `scrollback-limit` |
 

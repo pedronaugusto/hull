@@ -109,6 +109,12 @@ pub const Renderer = struct {
     rgba: std.ArrayList(u8) = .empty,
     /// The codepoints of the cell being drawn.
     cluster: std.ArrayList(u32) = .empty,
+    /// Whether a blinking cursor is drawn: its half of the time, the
+    /// caller's to keep.
+    cursor_shown: bool = true,
+    /// Whether the cursor of the last frame blinks, so a frame is due when
+    /// `cursor_shown` changes.
+    blinks: bool = false,
 
     pub fn init(gpa: std.mem.Allocator, backend: Backend) Renderer {
         return .{ .gpa = gpa, .backend = backend };
@@ -158,7 +164,8 @@ pub const Renderer = struct {
         var cursor = std.mem.zeroes(c.GhosttyRenderStateCursor);
         cursor.size = @sizeOf(c.GhosttyRenderStateCursor);
         _ = c.ghostty_render_state_get(v.render, c.GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-        const cursor_on = cursor.visible and cursor.viewport_has_value;
+        r.blinks = cursor.visible and cursor.viewport_has_value and cursor.blinking;
+        const cursor_on = cursor.visible and cursor.viewport_has_value and (r.cursor_shown or !r.blinks);
         const block = cursor_on and cursor.visual_style == c.GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK;
         const cursor_color = Color.of(if (colors.cursor_has_value) colors.cursor else colors.foreground);
 
@@ -204,8 +211,7 @@ pub const Renderer = struct {
                 var cbg: c.GhosttyColorRgb = bg;
                 var has_bg = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &cbg) == c.GHOSTTY_SUCCESS;
                 if (style.inverse) {
-                    cbg = colors.foreground;
-                    _ = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &cbg);
+                    cbg = ink(v, cells, style, &colors);
                     has_bg = true;
                 }
                 var this: ?Color = if (has_bg and !(cbg.r == bg.r and cbg.g == bg.g and cbg.b == bg.b)) Color.of(cbg) else null;
@@ -242,8 +248,7 @@ pub const Renderer = struct {
                 const style = cellStyle(cells);
                 if (n == 0 and style.underline == 0 and !style.strikethrough and !style.overline) continue;
                 if (style.invisible) continue;
-                var fg = colors.foreground;
-                _ = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg);
+                var fg = ink(v, cells, style, &colors);
                 if (style.inverse) {
                     fg = bg;
                     _ = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &fg);
@@ -492,6 +497,15 @@ pub const Renderer = struct {
 
 fn span(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
     return .{ .x = x0, .y = y0, .w = @intCast(@max(0, x1 - x0)), .h = @intCast(@max(0, y1 - y0)) };
+}
+
+// The colour a cell's text is in, before it is inverted: the program's, or the terminal's own.
+fn ink(v: *const Vt, cells: c.GhosttyRenderStateRowCells, style: c.GhosttyStyle, colors: *const c.GhosttyRenderStateColors) c.GhosttyColorRgb {
+    if (v.bold_is_bright and style.bold and style.fg_color.tag == c.GHOSTTY_STYLE_COLOR_PALETTE and style.fg_color.value.palette < 8)
+        return colors.palette[style.fg_color.value.palette + 8];
+    var fg = colors.foreground;
+    _ = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg);
+    return fg;
 }
 
 fn cellStyle(cells: c.GhosttyRenderStateRowCells) c.GhosttyStyle {

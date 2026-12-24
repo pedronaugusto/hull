@@ -35,11 +35,13 @@ pub const Vt = struct {
     /// Set when the program changed its title.
     title_changed: bool = false,
     option_as_alt: c.GhosttyOptionAsAlt = c.GHOSTTY_OPTION_AS_ALT_TRUE,
+    /// Bold text in one of the first eight colours is drawn in its bright one.
+    bold_is_bright: bool = false,
 
     /// `io` is the caller's and outlives the terminal: a picture's decoder asks it for a cancel.
     pub fn init(v: *Vt, io: *const std.Io, cols: u16, rows: u16, cell_w: u32, cell_h: u32, colors: theme_mod.Colors, term_cfg: config.Terminal) !void {
         installPng(io);
-        v.* = .{ .cols = cols, .rows = rows, .cell_w = cell_w, .cell_h = cell_h, .dark = colors.dark(), .opacity = term_cfg.background_opacity };
+        v.* = .{ .cols = cols, .rows = rows, .cell_w = cell_w, .cell_h = cell_h, .dark = colors.dark(), .opacity = term_cfg.background_opacity, .bold_is_bright = term_cfg.bold_is_bright };
         try ok(c.ghostty_terminal_new(null, &v.term, cols, rows));
         errdefer v.deinit();
         const lines: usize = term_cfg.scrollback;

@@ -32,6 +32,8 @@ const Rig = struct {
         rig.env = .init(gpa);
         errdefer rig.env.deinit();
         try rig.env.put("PATH", "/usr/bin:/bin");
+        // no player's: nothing is kept for one
+        try rig.env.put("HOME", "/nowhere");
         try rig.loop.open(gpa, .{
             .app = .{ .window = window },
             .bytes = font.Fonts.default_bytes,
@@ -233,14 +235,16 @@ test "a long output is shown without a wait between its parts" {
     try rig.open(.{}, "head -c 900000 /dev/zero | tr '\\0' 'x'; printf '\\033]2;written\\007'; sleep 20", "");
     defer rig.close();
     var waited: usize = 0;
+    var behind = false;
     while (!try rig.titled("written")) : (waited += 1) {
         try testing.expect(waited < 5000);
-        const start = std.Io.Clock.awake.now(io);
-        const behind = rig.loop.s.behind;
         try testing.expect(try rig.loop.turn());
-        // with more to read a turn never sits out the half second it waits for an event
-        if (behind) try testing.expect(start.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 400);
+        // a drawn frame leaves nothing to do but read on
+        rig.loop.w.dirty = false;
+        try testing.expectEqual(rig.loop.s.behind, rig.loop.patience() == null);
+        behind = behind or rig.loop.s.behind;
     }
+    try testing.expect(behind);
 }
 
 test "on a display of another scale the text keeps its size in points, and the grid its columns and rows" {
