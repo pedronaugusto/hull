@@ -38,6 +38,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- On Linux SDL and the font libraries allocate with the system's `calloc` and `free`. libghostty-vt built without libc
+  brings stand-ins, a `calloc` that returns null and a `free` that does nothing, and the whole program was linked to
+  those. hull now builds it with libc, which leaves them out.
 - After a reset of the graphics device (Direct3D and Vulkan) the window makes its textures again and uploads every
   glyph and picture anew, where its text and pictures were gone until the program drew them again.
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.

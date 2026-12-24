@@ -273,7 +273,11 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
             .{ .name = "conduit", .module = conduit.module("conduit") },
         },
     });
-    mod.linkLibrary(ghostty.artifact("ghostty-vt-static"));
+    const terminal = ghostty.artifact("ghostty-vt-static");
+    // With libc, as the runner has it: built without, the archive carries a calloc that returns null and a free that
+    // does nothing, and on Linux all of the program is linked to those, SDL too.
+    terminal.root_module.link_libc = true;
+    mod.linkLibrary(terminal);
     mod.addAnonymousImport("fonts", .{ .root_source_file = b.path("fonts/fonts.zig") });
     mod.addAnonymousImport("ghostty_themes", .{ .root_source_file = themes });
     return mod;

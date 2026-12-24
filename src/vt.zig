@@ -253,3 +253,10 @@ fn colorScheme(_: c.GhosttyTerminal, ud: ?*anyopaque, out: [*c]c.GhosttyColorSch
 fn titleChanged(_: c.GhosttyTerminal, ud: ?*anyopaque) callconv(.c) void {
     self(ud).title_changed = true;
 }
+
+test "the program's calloc is the platform's, and gives memory that is zero" {
+    // libghostty-vt built without libc brings one of its own that returns null
+    const memory: [*]u8 = @ptrCast(std.c.calloc(4, 16) orelse return error.TestUnexpectedResult);
+    defer std.c.free(memory);
+    try std.testing.expect(std.mem.allEqual(u8, memory[0..64], 0));
+}
