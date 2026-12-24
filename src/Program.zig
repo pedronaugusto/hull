@@ -1,8 +1,9 @@
 //! The program hull runs: conduit's pseudo-terminal and child, and the
 //! channel hull's settings travel on. Its output is read on a task of its
 //! own into a queue the loop takes from, and so is what it says on the
-//! channel; what hull says back goes out on a third, a line whole or not at
-//! all. Ending it ends what it started: its tree is conduit's to reach.
+//! channel; what hull types to it and what it says on the channel go out on
+//! two more, each whole or not at all, so nothing the program leaves unread
+//! holds hull up. Ending it ends what it started: its tree is conduit's to reach.
 //!
 //! The channel is conduit's: a socket pair on POSIX, a duplex pipe on
 //! Windows, the program's end named in `HULL_SOCKET`.
@@ -22,6 +23,11 @@ pub const max_output = 1 << 20;
 pub const max_heard = 64 * 1024;
 /// The most hull holds for a program that does not read its channel: past it, a line is refused whole, never cut.
 pub const max_told = 4 << 20;
+/// The most of what is typed held for a program that does not read its terminal: past it, a key is refused.
+pub const max_typed = 1 << 20;
+/// How much of `max_typed` the terminal's own answers may take: a program that asks and never reads leaves the rest
+/// to the keyboard.
+pub const max_answers = max_typed / 2;
 /// How long a program has to end once its terminal hangs up, before it is killed.
 const grace: conduit.Duration = .literal("500ms");
 /// How long a test waits before looking again.
@@ -36,6 +42,10 @@ child: conduit.Child,
 /// The program's output, as the reader task leaves it, and the room it is kept in.
 output: std.Io.Queue(u8),
 room: []u8,
+/// What waits to go to the program's terminal: keys, and the terminal's answers, in the order they came.
+typed: Outgoing,
+/// Whether the last key was refused, so a run of refusals is said once.
+refusing: bool = false,
 /// hull's end of the channel, and what came over it and what waits to go.
 channel: ?Channel,
 tasks: std.Io.Group = .init,
@@ -60,14 +70,51 @@ pub const Options = struct {
     wake: ?Wake = null,
 };
 
-/// hull's end of the channel, the queues on each side of it, and what waits to go.
+/// hull's end of the channel, what came over it and what waits to go.
 pub const Channel = struct {
     end: conduit.Channel.End,
     heard: std.Io.Queue(u8),
-    told: std.Io.Queue(u8),
-    rooms: [2][]u8,
-    /// What `told` holds and the writer has not yet written, so a line is taken only whole.
+    room: []u8,
+    told: Outgoing,
+};
+
+/// Bytes on their way to the program: put whole or not at all by the loop, which never waits here, and written by a
+/// task of their own.
+const Outgoing = struct {
+    queue: std.Io.Queue(u8),
+    room: []u8,
+    /// What was put and is not yet written, so what is put is held to a bound and always fits.
     waiting: aegis.Atomic(Bytes) = .init(.fromRaw(0)),
+
+    fn init(gpa: std.mem.Allocator, most: usize) std.mem.Allocator.Error!Outgoing {
+        const room = try gpa.alloc(u8, most);
+        return .{ .queue = .init(room), .room = room };
+    }
+
+    fn deinit(o: *Outgoing, gpa: std.mem.Allocator) void {
+        gpa.free(o.room);
+    }
+
+    /// Puts all of `bytes`, or none of them where more than `most` would wait.
+    fn put(o: *Outgoing, io: std.Io, bytes: []const u8, most: usize) bool {
+        const after = o.waiting.load(.acquire).add(.fromRaw(bytes.len)) catch return false;
+        if (after.compare(.fromRaw(@min(most, o.room.len))) == .gt) return false;
+        // within the room's length: never near usize's end
+        _ = o.waiting.fetchAddWrapping(.fromRaw(bytes.len), .acq_rel);
+        // never waits: what waits is counted, and the queue holds as much
+        _ = o.queue.putUncancelable(io, bytes, bytes.len) catch return false;
+        return true;
+    }
+
+    /// What was put, some of it at least, into `buf`: the writing task's, which says `written` once it is.
+    fn take(o: *Outgoing, io: std.Io, buf: []u8) (std.Io.Cancelable || std.Io.QueueClosedError)!usize {
+        return o.queue.get(io, buf, 1);
+    }
+
+    fn written(o: *Outgoing, n: usize) void {
+        // what was counted in before it was put: never below zero
+        _ = o.waiting.fetchSubWrapping(.fromRaw(n), .acq_rel);
+    }
 };
 
 /// Starts the program in place: `p` must stay where it is until `stop`. The environment is the program's as given;
@@ -75,7 +122,8 @@ pub const Channel = struct {
 pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !void {
     const room = try gpa.alloc(u8, max_output);
     errdefer gpa.free(room);
-    p.* = .{ .gpa = gpa, .io = io, .pty = undefined, .child = undefined, .output = .init(room), .room = room, .channel = null, .wake = opts.wake };
+    p.* = .{ .gpa = gpa, .io = io, .pty = undefined, .child = undefined, .output = .init(room), .room = room, .typed = try .init(gpa, max_typed), .channel = null, .wake = opts.wake };
+    errdefer p.typed.deinit(gpa);
     var ends: ?conduit.Channel = if (opts.channel) try .open(io) else null;
     // the program's end is the program's once it is spawned, or no one's
     defer if (ends) |*e| e.child.deinit(io);
@@ -103,6 +151,7 @@ pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !vo
     }
     errdefer if (p.channel) |*ch| closeChannel(gpa, io, ch);
     try p.tasks.concurrent(io, readOutput, .{p});
+    try p.tasks.concurrent(io, writeTyped, .{p});
     if (p.channel) |*ch| {
         try p.tasks.concurrent(io, readChannel, .{ p, ch });
         try p.tasks.concurrent(io, writeChannel, .{ io, ch });
@@ -121,6 +170,7 @@ pub fn stop(p: *Program) void {
     if (p.channel) |*ch| closeChannel(p.gpa, io, ch);
     p.child.deinit(io);
     p.pty.close(io);
+    p.typed.deinit(p.gpa);
     p.gpa.free(p.room);
     p.* = undefined;
 }
@@ -152,9 +202,19 @@ pub fn status(p: *Program) ?u8 {
     return @truncate(conduit.shellStatus(t)); // a shell's $? is its low byte
 }
 
-/// Writes all of `bytes` to the program's terminal, waiting out a full one: a key is never dropped.
-pub fn write(p: *Program, bytes: []const u8) void {
-    p.pty.writeFile().writeStreamingAll(p.io, bytes) catch |err| log.debug("input dropped ({t}): the program is gone, which the read task says", .{err});
+/// `bytes` typed on the program's terminal, whole, after those waiting: false, and none typed, where the program has
+/// left `max_typed` unread. Never waits.
+pub fn write(p: *Program, bytes: []const u8) bool {
+    const taken = p.typed.put(p.io, bytes, max_typed);
+    if (!taken and !p.refusing) log.warn("the program does not read its terminal: what is typed is dropped until it does", .{});
+    p.refusing = !taken;
+    return taken;
+}
+
+/// The terminal's own answer to the program, as `write` types a key, held to `max_answers`: false, and none given,
+/// where the program asks and does not read.
+pub fn answer(p: *Program, bytes: []const u8) bool {
+    return p.typed.put(p.io, bytes, max_answers);
 }
 
 pub fn resize(p: *Program, size: Size) void {
@@ -176,13 +236,7 @@ pub fn talks(p: *const Program) bool {
 /// `max_told` unread.
 pub fn tell(p: *Program, line: []const u8) bool {
     const ch = &(p.channel orelse return false);
-    const after = ch.waiting.load(.acquire).add(.fromRaw(line.len)) catch return false;
-    if (after.compare(.fromRaw(max_told)) == .gt) return false;
-    // within max_told and a line's length: never near usize's end
-    _ = ch.waiting.fetchAddWrapping(.fromRaw(line.len), .acq_rel);
-    // never waits: what waits is counted, and the queue holds max_told
-    _ = ch.told.putUncancelable(p.io, line, line.len) catch return false;
-    return true;
+    return ch.told.put(p.io, line, max_told);
 }
 
 fn readOutput(p: *Program) std.Io.Cancelable!void {
@@ -203,6 +257,22 @@ fn readOutput(p: *Program) std.Io.Cancelable!void {
     }
     p.output.close(p.io);
     if (p.wake) |w| w.call(w.context);
+}
+
+fn writeTyped(p: *Program) std.Io.Cancelable!void {
+    var buf: [4096]u8 = undefined;
+    const file = p.pty.writeFile();
+    while (true) {
+        const n = p.typed.take(p.io, &buf) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            error.Closed => return,
+        };
+        file.writeStreamingAll(p.io, buf[0..n]) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => return log.debug("input dropped ({t}): the program is gone, which the read task says", .{err}),
+        };
+        p.typed.written(n);
+    }
 }
 
 fn readChannel(p: *Program, ch: *Channel) std.Io.Cancelable!void {
@@ -231,7 +301,7 @@ fn readChannel(p: *Program, ch: *Channel) std.Io.Cancelable!void {
 fn writeChannel(io: std.Io, ch: *Channel) std.Io.Cancelable!void {
     var buf: [16 * 1024]u8 = undefined;
     while (true) {
-        const n = ch.told.get(io, &buf, 1) catch |err| switch (err) {
+        const n = ch.told.take(io, &buf) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             error.Closed => return,
         };
@@ -242,21 +312,20 @@ fn writeChannel(io: std.Io, ch: *Channel) std.Io.Cancelable!void {
             // the program closed it (the cause `Closed`), or the write failed: what waits is never read
             error.WriteFailed => return,
         };
-        // what was counted in before it was queued: never below zero
-        _ = ch.waiting.fetchSubWrapping(.fromRaw(n), .acq_rel);
+        ch.told.written(n);
     }
 }
 
 fn openChannel(gpa: std.mem.Allocator, file: conduit.OwnedFile) !Channel {
     const heard = try gpa.alloc(u8, max_heard);
     errdefer gpa.free(heard);
-    const told = try gpa.alloc(u8, max_told);
-    return .{ .end = .of(file), .heard = .init(heard), .told = .init(told), .rooms = .{ heard, told } };
+    return .{ .end = .of(file), .heard = .init(heard), .room = heard, .told = try .init(gpa, max_told) };
 }
 
 fn closeChannel(gpa: std.mem.Allocator, io: std.Io, ch: *Channel) void {
     ch.end.deinit(io);
-    for (ch.rooms) |r| gpa.free(r);
+    ch.told.deinit(gpa);
+    gpa.free(ch.room);
 }
 
 // Takes what the program writes until `want` has all been seen or a second has passed.
@@ -322,4 +391,54 @@ test "a line is told whole or not at all" {
     // the socket's own buffer takes some before the bound is met; the bound itself is never passed
     try std.testing.expect(told >= 4);
     try std.testing.expect(!p.tell(line));
+}
+
+// A program on a raw terminal, once it says it is there.
+fn startRaw(p: *Program, script: []const u8) !void {
+    var env: std.process.Environ.Map = .init(std.testing.allocator);
+    defer env.deinit();
+    try env.put("PATH", "/usr/bin:/bin");
+    try p.start(std.testing.allocator, std.testing.io, .{ .argv = &.{ "/bin/sh", "-c", script }, .environ = &env, .size = .{ .rows = 24, .cols = 80 }, .channel = false });
+    errdefer p.stop();
+    var seen: std.ArrayList(u8) = .empty;
+    defer seen.deinit(std.testing.allocator);
+    try awaitOutput(p, "ready", &seen);
+}
+
+test "typing never waits for a program that does not read, and what it is refused is refused whole" {
+    if (is_windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // the refusal is said, once
+    std.testing.log_level = .err;
+    var p: Program = undefined;
+    try startRaw(&p, "stty raw -echo; printf ready; exec sleep 3");
+    defer p.stop();
+    const paste = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(paste);
+    @memset(paste, 'x');
+    const start_ = std.Io.Clock.awake.now(io);
+    var taken: usize = 0;
+    while (p.write(paste)) taken += 1;
+    try std.testing.expect(start_.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 1000);
+    // the terminal's own buffer takes some before the bound is met
+    try std.testing.expect(taken >= max_typed / paste.len);
+    // answers were held to less, so none is taken now
+    try std.testing.expect(!p.answer("\x1b[0n"));
+}
+
+test "what is typed reaches the program whole and in order once it reads" {
+    if (is_windows) return error.SkipZigTest;
+    var p: Program = undefined;
+    // it reads late, and says how much it read and its end
+    try startRaw(&p, "stty raw -echo; printf ready; sleep 0.3; head -c 200003 | tail -c 5; sleep 5");
+    defer p.stop();
+    const paste = try std.testing.allocator.alloc(u8, 100_000);
+    defer std.testing.allocator.free(paste);
+    @memset(paste, 'x');
+    try std.testing.expect(p.write(paste));
+    try std.testing.expect(p.answer(paste));
+    try std.testing.expect(p.write("end"));
+    var seen: std.ArrayList(u8) = .empty;
+    defer seen.deinit(std.testing.allocator);
+    try awaitOutput(&p, "xxend", &seen);
 }

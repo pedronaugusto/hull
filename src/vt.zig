@@ -177,8 +177,9 @@ pub const Vt = struct {
         return out[0..n];
     }
 
+    // An answer goes to a program that reads; one that asks and does not read is not answered past a bound.
     fn reply(v: *Vt, bytes: []const u8) void {
-        if (v.program) |p| p.write(bytes);
+        if (v.program) |p| _ = p.answer(bytes);
     }
 };
 

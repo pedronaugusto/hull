@@ -199,7 +199,7 @@ pub const Session = struct {
     }
 
     pub fn send(s: *Session, bytes: []const u8) void {
-        if (s.spawned and !s.ended) s.program.write(bytes);
+        if (s.spawned and !s.ended) _ = s.program.write(bytes);
     }
 
     pub fn key(s: *Session, k: vt_mod.Key) void {

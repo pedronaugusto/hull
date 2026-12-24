@@ -65,3 +65,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   were dropped, and the program heard the key that committed them.
 - With Option as Alt a key held with Shift types its shifted character: Option-Shift-period is `ESC >`, where only
   letters followed Shift.
+- Typing and the terminal's own answers never hold the window up. They wait in a queue of 1 MiB that a task of its own
+  writes to the program, of which answers take half; past that they are refused whole. A program that did not read its
+  terminal stopped the window, and one that asked and did not read stopped for good with it.

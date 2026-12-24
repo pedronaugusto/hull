@@ -138,6 +138,7 @@ test {
     _ = @import("key.zig");
     _ = @import("png.zig");
     _ = @import("cli.zig");
+    _ = @import("session_test.zig");
     _ = @import("settings.zig");
     _ = @import("settings_test.zig");
     _ = @import("Program.zig");
