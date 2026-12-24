@@ -55,3 +55,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.
 - A cell is drawn however many marks its character carries. hull had room for sixteen codepoints of one, and
   libghostty-vt writes all of them.
+- A kitty picture placed or stretched past what pixels are counted in is left out or drawn like any other. hull's own
+  sums of its place and its size overflowed, which ended the window.

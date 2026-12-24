@@ -42,3 +42,30 @@ test "a cell is drawn however many marks its character carries" {
     const stats = rig.draw("\x1b[?2027ha" ++ std.mem.asBytes(&marks) ++ "b");
     try testing.expect(stats.glyphs >= 2);
 }
+
+test "a picture is drawn inside the cell it is placed in, whatever offset it asks for" {
+    var rig: Rig = undefined;
+    try rig.init();
+    defer rig.deinit();
+    // one white pixel, asked for 3000000000 pixels into its cell
+    const stats = rig.draw("\x1b_Ga=T,f=32,s=1,v=1,i=1,p=1,q=2,X=3000000000,Y=3000000000;/////w==\x1b\\");
+    try testing.expectEqual(@as(u32, 1), stats.images);
+    const cv = rig.cpu.canvas;
+    const lay = rig.s.layout;
+    try testing.expectEqual(@as(u32, 0xffffffff), cv.row(lay.pad_y + lay.cell_h - 1)[lay.pad_x + lay.cell_w - 1]);
+}
+
+test "a picture placed past what a pixel is counted in is left out, and one stretched past it is drawn" {
+    var rig: Rig = undefined;
+    try rig.init();
+    defer rig.deinit();
+    _ = rig.draw("\x1b_Ga=T,f=32,s=1,v=1,i=1,p=1,q=2,C=1;/////w==\x1b\\");
+    // relative to it, up past what a pixel's coordinate holds and tall enough to reach back
+    try testing.expectEqual(@as(u32, 1), rig.draw("\x1b_Ga=p,i=1,p=2,P=1,Q=1,V=-2147483648,c=1,r=4294967295,q=2\x1b\\").images);
+    // as large as a placement may be, three times over
+    for (3..6) |p| {
+        const placed = try gpa.print("\x1b_Ga=p,i=1,p={d},c=4294967295,r=4294967295,C=1,q=2\x1b\\", .{p});
+        defer gpa.free(placed);
+        try testing.expectEqual(@as(u32, @intCast(p - 1)), rig.draw(placed).images); // safe: up to 5
+    }
+}

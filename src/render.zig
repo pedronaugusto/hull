@@ -70,7 +70,6 @@ pub const Layout = struct {
 
 pub const Stats = struct {
     images: u32 = 0,
-    image_pixels: u64 = 0,
     uploads: u32 = 0,
     upload_bytes: u64 = 0,
     rects: u32 = 0,
@@ -438,10 +437,10 @@ pub const Renderer = struct {
             const dx: i64 = @as(i64, lay.pad_x) + @as(i64, info.viewport_col) * lay.cell_w + xo;
             const dy: i64 = @as(i64, lay.pad_y) + @as(i64, info.viewport_row) * lay.cell_h + yo;
             const src: Rect = .{ .x = @intCast(info.source_x), .y = @intCast(info.source_y), .w = info.source_width, .h = info.source_height };
-            const dst: Rect = .{ .x = @intCast(dx), .y = @intCast(dy), .w = info.pixel_width, .h = info.pixel_height };
+            // one placed relative to another can begin past any pixel's coordinate, and is left out
+            const dst: Rect = .{ .x = std.math.cast(i32, dx) orelse continue, .y = std.math.cast(i32, dy) orelse continue, .w = info.pixel_width, .h = info.pixel_height };
             r.backend.vtable.quad(r.backend.ptr, key, src, dst);
             stats.images += 1;
-            stats.image_pixels += @as(u64, info.pixel_width) * info.pixel_height;
         }
     }
 
