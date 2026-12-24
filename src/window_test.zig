@@ -225,3 +225,20 @@ test "Option as Alt with Shift types the key's shifted character" {
     try press(.@"return", .{}, null);
     try rig.until("1b3e" ++ "1b25" ++ "1b41");
 }
+
+test "a long output is shown without a wait between its parts" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    // written in one go, and then nothing more comes to wake the window
+    try rig.open(.{}, "head -c 900000 /dev/zero | tr '\\0' 'x'; printf '\\033]2;written\\007'; sleep 20", "");
+    defer rig.close();
+    var waited: usize = 0;
+    while (!try rig.titled("written")) : (waited += 1) {
+        try testing.expect(waited < 5000);
+        const start = std.Io.Clock.awake.now(io);
+        const behind = rig.loop.s.behind;
+        try testing.expect(try rig.loop.turn());
+        // with more to read a turn never sits out the half second it waits for an event
+        if (behind) try testing.expect(start.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 400);
+    }
+}

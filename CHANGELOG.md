@@ -68,3 +68,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Typing and the terminal's own answers never hold the window up. They wait in a queue of 1 MiB that a task of its own
   writes to the program, of which answers take half; past that they are refused whole. A program that did not read its
   terminal stopped the window, and one that asked and did not read stopped for good with it.
+- A program that writes without a pause no longer keeps the window from its turn: its output is read for 8 ms at a time,
+  with keys, resizes, the close button and a frame between.

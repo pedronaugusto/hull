@@ -238,10 +238,10 @@ pub const Loop = struct {
         return true;
     }
 
-    // Every event waiting, a key held for its text until the next; false on quitting. With nothing to draw it waits
-    // for the first, up to half a second.
+    // Every event waiting, a key held for its text until the next; false on quitting. With nothing to draw and no
+    // output left to read it waits for the first, up to half a second.
     fn take(l: *Loop) !bool {
-        if (!l.w.dirty) {
+        if (!l.w.dirty and !l.s.behind) {
             const first = try events.waitTimeout(l.opts.io, .{ .duration = .{ .raw = idle.toIoDuration(), .clock = .awake } }) orelse return true;
             // before the drain: its pump frees the text of an event taken earlier
             if (!try l.handle(&first)) return false;
@@ -341,7 +341,8 @@ pub const Loop = struct {
             l.w.dirty = true;
         };
         if (!l.w.dirty or hold) {
-            if (hold) zplatform.timer.delay(held.toIoDuration());
+            // with more of the update to read, reading it is what ends the hold
+            if (hold and !l.s.behind) zplatform.timer.delay(held.toIoDuration());
             return;
         }
         l.w.dirty = false;

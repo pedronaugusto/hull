@@ -3,6 +3,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const aegis = @import("aegis");
 const font = @import("font.zig");
+const png = @import("png.zig");
 const Session = @import("session.zig").Session;
 
 const testing = std.testing;
@@ -54,4 +55,29 @@ test "a program that asks and never reads the answers is read all the same, and 
     const from = clock();
     for (0..100) |_| s.send(&paste);
     try testing.expect(since(from) < 1000);
+}
+
+test "a program that writes without a pause leaves the window its turn" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    // pictures a few bytes long and much longer to decode, so the program is always ahead
+    var px: [256 * 256]u32 = @splat(0xff112233);
+    var file: std.Io.Writer.Allocating = .init(gpa);
+    defer file.deinit();
+    try png.write(gpa, .{ .px = &px, .w = 256, .h = 256 }, &file.writer);
+    const text = try gpa.alloc(u8, std.base64.standard.Encoder.calcSize(file.written().len));
+    defer gpa.free(text);
+    const picture = try gpa.print("\x1b_Ga=t,f=100,i=1,q=2;{s}\x1b\\", .{std.base64.standard.Encoder.encode(text, file.written())});
+    defer gpa.free(picture);
+    var s: Session = undefined;
+    try start(&s, "stty raw -echo; (sleep 6; kill $$) & exec yes \"$1\"", picture);
+    defer s.deinit();
+    var turns: usize = 0;
+    const from = clock();
+    while (since(from) < 1500) : (turns += 1) {
+        const one = clock();
+        try testing.expect(!s.pump());
+        try testing.expect(since(one) < 1000);
+    }
+    try testing.expect(turns > 1);
+    try testing.expect(s.output_bytes > 0);
 }

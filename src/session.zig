@@ -36,6 +36,11 @@ const foreign = [_][]const u8{
 };
 const foreign_prefixes = [_][]const u8{ "KITTY_", "GHOSTTY_", "ITERM_", "WEZTERM_", "ALACRITTY_", "KONSOLE_", "HULL_" };
 
+/// How long one reading of the program's output goes on before the window has its turn.
+const reading: Span = .literal("8ms");
+/// How much of the output the terminal takes between looks at the clock.
+const piece = 16 * 1024;
+
 pub const Session = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -49,6 +54,8 @@ pub const Session = struct {
     font_epoch: u32 = 0,
     spawned: bool = false,
     ended: bool = false,
+    /// Whether the last `pump` stopped at its time with more to read.
+    behind: bool = false,
     /// Device pixels per point.
     scale: f32,
     layout: render.Layout,
@@ -139,10 +146,13 @@ pub const Session = struct {
         };
     }
 
-    /// Reads all the program has written. Whether the program ended.
+    /// Reads what the program has written, for `reading` at most: one that writes without a pause is read on the next
+    /// call, and waits meanwhile. Whether the program ended.
     pub fn pump(s: *Session) bool {
+        s.behind = false;
         if (!s.spawned or s.ended) return s.ended;
-        var buf: [64 * 1024]u8 = undefined;
+        const start = now(s.io);
+        var buf: [piece]u8 = undefined;
         while (true) {
             const n = s.program.take(&buf) orelse {
                 s.ended = true;
@@ -151,6 +161,10 @@ pub const Session = struct {
             if (n == 0) return false;
             s.output_bytes += n;
             s.vt.feed(buf[0..n]);
+            if (start.saturatingDurationTo(now(s.io)).compare(reading) != .lt) {
+                s.behind = true;
+                return false;
+            }
         }
     }
 
