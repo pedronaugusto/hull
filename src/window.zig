@@ -277,7 +277,7 @@ const Loop = struct {
         if (!s.vt.title_changed) return;
         s.vt.title_changed = false;
         if (!l.app.window.program_title) return;
-        const z = l.gpa.dupeSentinel(u8, s.vt.title(), 0) catch |err| {
+        const z = s.vt.title(l.gpa) catch |err| {
             log.warn("the program's title not shown: {t}", .{err});
             return;
         };

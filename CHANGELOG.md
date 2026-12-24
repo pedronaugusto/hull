@@ -47,4 +47,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   those. hull now builds it with libc, which leaves them out.
 - After a reset of the graphics device (Direct3D and Vulkan) the window makes its textures again and uploads every
   glyph and picture anew, where its text and pictures were gone until the program drew them again.
+- A title the program sets reaches the window as text: a character cut off at its end is left out, and so are control
+  characters. libghostty-vt cuts a title at 1024 bytes, inside a character where one lies across, and macOS ended hull
+  for a title that is not UTF-8.
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.

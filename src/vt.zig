@@ -7,6 +7,7 @@ const std = @import("std");
 pub const c = @import("c.zig").ghostty;
 const theme_mod = @import("theme.zig");
 const config = @import("config.zig");
+const title_mod = @import("title.zig");
 const Program = @import("Program.zig");
 
 pub const version = "0.0.0";
@@ -135,12 +136,12 @@ pub const Vt = struct {
         return v.mode(c.ghostty_mode_new(2026, false));
     }
 
-    /// The title the program set, or empty.
-    pub fn title(v: *Vt) []const u8 {
+    /// The title the program set, or empty, as `title.clean` leaves it; the caller's to free. libghostty drops a
+    /// title that is not UTF-8, and cuts one past 1024 bytes there, inside a character where one lies across.
+    pub fn title(v: *Vt, gpa: std.mem.Allocator) std.mem.Allocator.Error![:0]u8 {
         var s: c.GhosttyString = .{ .ptr = null, .len = 0 };
-        if (c.ghostty_terminal_get(v.term, c.GHOSTTY_TERMINAL_DATA_TITLE, &s) != c.GHOSTTY_SUCCESS) return "";
-        if (s.ptr == null) return "";
-        return s.ptr[0..s.len];
+        const none = c.ghostty_terminal_get(v.term, c.GHOSTTY_TERMINAL_DATA_TITLE, &s) != c.GHOSTTY_SUCCESS or s.ptr == null;
+        return title_mod.clean(gpa, if (none) "" else s.ptr[0..s.len]);
     }
 
     /// Encodes one key for the program in the modes it asked for (the
@@ -257,4 +258,31 @@ test "the program's calloc is the platform's, and gives memory that is zero" {
     const memory: [*]u8 = @ptrCast(std.c.calloc(4, 16) orelse return error.TestUnexpectedResult);
     defer std.c.free(memory);
     try std.testing.expect(std.mem.allEqual(u8, memory[0..64], 0));
+}
+
+test "a title is text whatever the program sends: a broken one is not taken, a long one is not cut inside a character" {
+    const gpa = std.testing.allocator;
+    var v: Vt = undefined;
+    try v.init(&std.testing.io, 80, 24, 8, 16, theme_mod.byName("rose-pine").?.*, .{});
+    defer v.deinit();
+    const expect = struct {
+        fn title(vt: *Vt, want: []const u8) !void {
+            const got = try vt.title(gpa);
+            defer gpa.free(got);
+            try std.testing.expectEqualStrings(want, got);
+        }
+    }.title;
+    v.feed("\x1b]2;notes é\x1b\\");
+    try expect(&v, "notes é");
+    // a sequence cut short, by ST and by BEL, as OSC 2 and as OSC 0: libghostty keeps the title it had
+    for ([_][]const u8{ "\x1b]2;ab\xe4\xb8\x1b\\", "\x1b]2;ab\xc3\x07", "\x1b]0;\xffab\x07" }) |broken| {
+        v.feed(broken);
+        try expect(&v, "notes é");
+    }
+    v.feed("\x1b]2;a\x7f\u{85}b\x07");
+    try expect(&v, "ab");
+    // é across the byte libghostty cuts at
+    const long: [1023]u8 = @splat('a');
+    v.feed("\x1b]2;" ++ long ++ "é tail\x07");
+    try expect(&v, &long);
 }

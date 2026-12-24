@@ -127,6 +127,7 @@ test {
     _ = @import("theme.zig");
     _ = @import("config.zig");
     _ = @import("vt.zig");
+    _ = @import("title.zig");
     _ = @import("font.zig");
     _ = @import("render.zig");
     _ = @import("cpu.zig");
