@@ -31,11 +31,13 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
    - A console backend, on a rendering framework that reaches consoles, is a later addition behind the same interface.
 4. **program**: conduit's pseudo-terminal and child (`Program.zig`): a session of its own on POSIX, a pseudoconsole
    in passthrough on Windows, and everything it starts ended with it. Its output and its channel are read on
-   `std.Io` tasks into queues the loop takes from, and wake it. Built.
+   `std.Io` tasks into queues the loop takes from, and wake it; what is typed goes to it through a bounded queue and a
+   task, so the window never waits for a program that does not read. Built.
 5. **window**: SDL3's window and events, through zplatform: keys with their text, input methods, macOS's own full
-   screen, the window's pixel density. Built on macOS.
+   screen, its display's scale. AltGr is told from Alt by the character it chooses. Built on macOS.
 6. **settings**: hull's own, declared, applied live and kept per app (`hull-settings.json`). Built.
-7. **packaging**: `addApp` from the app's build, and the bundler it runs where the app is built. Built for macOS.
+7. **packaging**: `addApp` from the app's build, and the bundler it runs where the app is built: a bundle for
+   macOS, elsewhere a folder that runs as it is. The gate runs what it packages. Built for macOS.
 
 ## Settings: three owners, one page
 
