@@ -450,12 +450,15 @@ fn onText(text: []const u8) void {
     if (win.pending) |*p| {
         // Option as Alt: the key goes as itself with Alt, not as what macOS composed for Option
         if (p.key.mods & c.GHOSTTY_MODS_ALT != 0 and win.app.terminal.option_as_alt) return flushPending();
-        if (text.len <= p.text.len) {
-            @memcpy(p.text[0..text.len], text);
-            p.key.text = p.text[0..text.len];
-            if (p.key.mods & c.GHOSTTY_MODS_SHIFT != 0) p.key.consumed |= c.GHOSTTY_MODS_SHIFT;
-            if (p.key.mods & c.GHOSTTY_MODS_ALT != 0) p.key.consumed |= c.GHOSTTY_MODS_ALT;
+        // more than a key types: an input method committing, by the key SDL gave before it
+        if (text.len > p.text.len) {
+            win.pending = null;
+            return win.s.send(text);
         }
+        @memcpy(p.text[0..text.len], text);
+        p.key.text = p.text[0..text.len];
+        if (p.key.mods & c.GHOSTTY_MODS_SHIFT != 0) p.key.consumed |= c.GHOSTTY_MODS_SHIFT;
+        if (p.key.mods & c.GHOSTTY_MODS_ALT != 0) p.key.consumed |= c.GHOSTTY_MODS_ALT;
         flushPending();
     } else {
         // text with no key: an input method committing

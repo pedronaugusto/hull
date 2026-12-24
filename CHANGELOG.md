@@ -61,3 +61,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   behind the button ended the program half a second later. A second press closes the window at once.
 - Settings a program changes together each take effect: full screen and a theme in one go are both applied, where only
   the last of them was.
+- An input method's text of any length reaches the program. More than eight bytes of it, three Japanese characters,
+  were dropped, and the program heard the key that committed them.

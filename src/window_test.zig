@@ -195,3 +195,19 @@ test "the close button asks the program once, and the window stays until it has 
     try testing.expect(SDL_SendWindowEvent(rig.loop.window, events.EventType.window_close_requested.toRaw(), 0, 0));
     try rig.until("saved");
 }
+
+/// Hears a line and says its bytes, in hexadecimal.
+const says_a_line = "printf '\\033]2;ready\\007'; IFS= read -r x; printf '\\033]2;%s\\007' \"$(printf %s \"$x\" | od -An -tx1 | tr -d ' \\n')\"; read y";
+
+test "an input method's text is typed whole, however long, and the key that committed it is not typed too" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    try rig.open(.{}, says_a_line, "");
+    defer rig.close();
+    try rig.until("ready");
+    // Return commits: SDL gives the key first, then the text it made
+    try press(.@"return", .{}, "日本");
+    try press(.@"return", .{}, "日本語");
+    try press(.@"return", .{}, null);
+    try rig.until("e697a5e69cac" ++ "e697a5e69cace8aa9e");
+}
