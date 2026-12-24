@@ -100,8 +100,10 @@ pub fn addApp(b: *std.Build, hull: *std.Build.Dependency, app: App) error{LazyDe
 
 // `addApp` once hull's runner and bundler are declared.
 fn package(b: *std.Build, hull: *std.Build.Dependency, app: App) Packaged {
+    const runner = hull.artifact("hull");
     const bundle = b.addRunArtifact(hull.artifact("hull-bundle"));
-    bundle.addArtifactArg2(hull.artifact("hull"), .{});
+    bundle.addArg(@tagName(runner.rootModuleTarget().os.tag));
+    bundle.addArtifactArg2(runner, .{});
     bundle.addArtifactArg2(app.program, .{});
     bundle.addFileArg2(app.config, .{});
     if (app.icon) |icon| bundle.addFileArg2(icon, .{}) else bundle.addArg("-");
@@ -201,11 +203,17 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
         .optimize = optimize,
     }) });
     // `dependency` fetched each of hull's dependencies above, so its runner and bundler are declared.
-    const packaged = package(b, hull, .{ .program = example, .config = p.path("examples/hello/hull.zon") });
+    checkPackaged(b, bundler, package(b, hull, .{ .program = example, .config = p.path("examples/hello/hull.zon") }), "Hello", target, test_step);
+}
+
+// The bundle of `name` is whole, and where it can run here its runner writes a frame of it, with no window.
+fn checkPackaged(b: *std.Build, bundler: *std.Build.Step.Compile, packaged: Packaged, name: []const u8, target: std.Build.ResolvedTarget, test_step: *std.Build.Step) void {
+    const host = b.graph.host.result;
     const check = b.addRunArtifact(bundler);
-    check.addArg("--check");
+    check.addArgs(&.{ "--check", @tagName(target.result.os.tag) });
     check.addDirectoryArg2(packaged.dir, .{});
-    check.addArg("Hello");
+    check.addArg(name);
+    if (target.result.os.tag == host.os.tag and target.result.cpu.arch == host.cpu.arch) _ = check.addOutputFileArg2("frame.png", .{});
     test_step.dependOn(&check.step);
 }
 

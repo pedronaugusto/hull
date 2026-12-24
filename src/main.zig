@@ -1,6 +1,7 @@
 //! hull: any terminal program in a window of its own, or headless. Its command line is `cli.zig`'s;
 //! `hull --help` says it.
 const std = @import("std");
+const builtin = @import("builtin");
 const ensign = @import("ensign");
 const Cli = @import("cli.zig").Cli;
 const config = @import("config.zig");
@@ -20,7 +21,7 @@ pub fn main(init: std.process.Init) !void {
 
     // The app: --app, else the bundle's own, else hull's defaults.
     const exe_dir = try std.process.executableDirPathAlloc(io, arena);
-    const bundled = try std.Io.Dir.path.join(arena, &.{ exe_dir, "..", "Resources" });
+    const bundled = try resources(arena, builtin.target.os.tag, exe_dir);
     const dir = cli.app orelse if (exists(io, try std.Io.Dir.path.join(arena, &.{ bundled, "hull.zon" }))) bundled else null;
     var app: config.App = if (dir) |d| try readApp(gpa, io, arena, d) else .{};
     if (cli.theme) |t| app.terminal.theme = t;
@@ -38,8 +39,9 @@ pub fn main(init: std.process.Init) !void {
         std.log.err("no program: give one after --, or an app whose hull.zon names it", .{});
         return error.NoProgram;
     }
-    // A bare program name is the bundle's (Contents/Resources/program),
-    // or beside hull, or in the app's directory.
+    // A bare program name is the bundle's (`program` in its resources),
+    // or beside hull, or in the app's directory: as it is, or as Windows
+    // names a program.
     var argv = try arena.dupe([]const u8, app.program);
     if (!std.Io.Dir.path.isAbsolute(argv[0]) and std.mem.findScalar(u8, argv[0], '/') == null) {
         const places = [_][]const u8{
@@ -47,7 +49,7 @@ pub fn main(init: std.process.Init) !void {
             try std.Io.Dir.path.join(arena, &.{ exe_dir, argv[0] }),
             if (dir) |d| try std.Io.Dir.path.join(arena, &.{ d, argv[0] }) else "",
         };
-        for (places) |p| if (p.len > 0 and exists(io, p)) {
+        for (places) |place| if (place.len > 0) if (try runnable(io, arena, place)) |p| {
             argv[0] = try std.Io.Dir.path.resolveAlloc(arena, &.{ try std.process.currentPathAlloc(io, arena), p });
             break;
         };
@@ -81,10 +83,31 @@ pub fn main(init: std.process.Init) !void {
     });
 }
 
+// Where a packaged app keeps its hull.zon, its fonts and its program, as `tools/bundle.zig` lays it out: beside the
+// runner, but in a macOS bundle's Resources.
+fn resources(arena: std.mem.Allocator, os: std.Target.Os.Tag, exe_dir: []const u8) std.mem.Allocator.Error![]const u8 {
+    return if (os == .macos) std.Io.Dir.path.join(arena, &.{ exe_dir, "..", "Resources" }) else exe_dir;
+}
+
+// The program at `path`, with its extension where the system gives one and it is left out.
+fn runnable(io: std.Io, arena: std.mem.Allocator, path: []const u8) !?[]const u8 {
+    if (exists(io, path)) return path;
+    const named = try arena.print("{s}{s}", .{ path, builtin.target.exeFileExt() });
+    return if (exists(io, named)) named else null;
+}
+
 // Where the program starts: null for the folder hull was started in, which its arguments are named from. An app
 // opened as one is started in no folder of the player's, and at the root by macOS: it starts in their home.
 fn startIn(bundle: bool, current: []const u8, home: ?[]const u8) ?[]const u8 {
     return if (bundle or std.mem.eql(u8, current, "/")) home else null;
+}
+
+test "a packaged app's own files are where the bundler puts them" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const path = std.Io.Dir.path;
+    try std.testing.expectEqualStrings(try path.join(arena.allocator(), &.{ "exe", "..", "Resources" }), try resources(arena.allocator(), .macos, "exe"));
+    for ([_]std.Target.Os.Tag{ .linux, .windows }) |os| try std.testing.expectEqualStrings("exe", try resources(arena.allocator(), os, "exe"));
 }
 
 test "a program named on the command line starts where hull was started, and an app's in the player's home" {
@@ -123,12 +146,12 @@ fn fontBytes(io: std.Io, arena: std.mem.Allocator, dir: ?[]const u8, t: config.T
 }
 
 // The program in an app's Resources/program, if there is one.
-fn bundledProgram(io: std.Io, arena: std.mem.Allocator, resources: []const u8) !?[]const u8 {
-    var dir = std.Io.Dir.cwd().openDir(io, try std.Io.Dir.path.join(arena, &.{ resources, "program" }), .{ .iterate = true }) catch return null;
+fn bundledProgram(io: std.Io, arena: std.mem.Allocator, bundled: []const u8) !?[]const u8 {
+    var dir = std.Io.Dir.cwd().openDir(io, try std.Io.Dir.path.join(arena, &.{ bundled, "program" }), .{ .iterate = true }) catch return null;
     defer dir.close(io);
     var it = dir.iterate();
     const entry = (try it.next(io)) orelse return null;
-    return try std.Io.Dir.path.join(arena, &.{ resources, "program", entry.name });
+    return try std.Io.Dir.path.join(arena, &.{ bundled, "program", entry.name });
 }
 
 fn exists(io: std.Io, path: []const u8) bool {

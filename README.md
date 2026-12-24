@@ -27,7 +27,7 @@ only speaks `hull-protocol` (`.runner = false`).
 
 hull runs one program per window and draws its terminal; it adds no tabs or splits of its own, reads nothing from
 the user's terminal configuration, and has no font discovery: an app names its fonts. Installers for each
-platform are not made yet; `addApp` makes a macOS bundle, and the same layout in a folder elsewhere.
+platform are not made yet; `addApp` makes a macOS bundle, and a folder that runs as it is elsewhere.
 
 ## Stability
 
@@ -54,8 +54,9 @@ The build function returns `!void` for the `try`: on the first run hull's own de
 fetched, and the error asks for them and a second run.
 
 `zig build app` puts `<name>.app` in `zig-out/app` on macOS: hull's runner as `Contents/MacOS/<name>`, the
-program in `Contents/Resources/program`, its `hull.zon` beside, an `.icns` of the icon, ad-hoc signed. Elsewhere
-the same layout in a folder of the app's name, until each platform's installer is made.
+program in `Contents/Resources/program`, its `hull.zon` beside, an `.icns` of the icon, ad-hoc signed. For Linux and
+Windows it is a folder of the app's name with the runner, `hull.zon` and `program` in it, until each platform's
+installer is made: the target's layout, on whatever system the app is built.
 
 ## Running it
 
@@ -123,14 +124,16 @@ hull's window is fetched.
 The themes are Ghostty's, every one it ships, read at build time from the release Ghostty's own build pins and
 named as Ghostty names them in lower case (`Rose Pine Dawn` is `rose-pine-dawn`); a name hull does not know fails
 the app's build. hull's settings: `theme`, `background_opacity` (unavailable in full screen, value kept), `font_size`,
-`padding`, `fullscreen`. Chosen values are kept in `~/Library/Application Support/<id>/hull-settings.json`.
+`padding`, `fullscreen`. Chosen values are kept in `hull-settings.json` in the app's folder:
+`~/Library/Application Support/<id>` on macOS, `%APPDATA%\<id>` on Windows, `$XDG_CONFIG_HOME/<id>` (`~/.config`) on
+Linux.
 A theme change also reaches the program the standard way: new OSC 4/10/11 defaults and, under mode 2031,
 `CSI ? 997 ; 1|2 n`.
 
 ## Testing
 
-`bay test` is the gate: format, lint, the units, and an example app (`examples/hello`) packaged through `addApp` and
-its bundle checked. The units run a real program on a terminal of its own, with the settings channel both ways. The
+`bay test` is the gate: format, lint, the units, and an example app (`examples/hello`) packaged through `addApp`, its
+bundle checked and run for a frame. The units run a real program on a terminal of its own, with the settings channel both ways. The
 window's backend draws a screen of text, styles, colours and pictures on SDL's software renderer, with no window, and
 draws it again the same after a reset of the graphics device. Any `hull.zon`, picture, keys script or protocol line is
 read or refused, as shakedown properties, which the fuzz job runs under Zig's fuzzer. No test opens a window on a

@@ -1,14 +1,16 @@
 //! An app's bundle, made where the app is built:
 //!
-//!     hull-bundle <hull> <program> <hull.zon> <icon.png|-> <out-dir>
-//!     hull-bundle --check <out-dir> <name>
+//!     hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir>
+//!     hull-bundle --check <os> <out-dir> <name> [<frame.png>]
 //!
 //! The bundle is the app's, never hull's: its name, identifier and version
 //! come from the app's hull.zon. hull's runner is its executable, renamed to
 //! the app's name so the process, the Dock and the menus say it; the program
 //! rides in Resources/program and hull.zon in Resources. On macOS that is
-//! `<name>.app`, sealed with an ad-hoc signature; elsewhere the same layout
-//! in a folder of the app's name, until each platform's installer is made.
+//! `<name>.app`, sealed with an ad-hoc signature; elsewhere a folder of the
+//! app's name with all of it beside the runner, until each platform's
+//! installer is made. `<os>` is the one the app runs on, by Zig's name for
+//! it, which need not be the one it is built on.
 const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config");
@@ -20,44 +22,77 @@ pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const io = init.io;
     const args = try init.minimal.args.toSlice(arena);
-    if (args.len == 4 and std.mem.eql(u8, args[1], "--check")) return check(io, arena, args[2], args[3]);
-    if (args.len != 6) return usage();
-    const zon = try Dir.cwd().readFileAllocOptions(io, args[3], arena, .limited(1 << 20), .of(u8), 0);
+    if (args.len > 1 and std.mem.eql(u8, args[1], "--check")) {
+        if (args.len < 5 or args.len > 6) return usage();
+        const at: Place = .{ .os = try system(args[2]), .out = args[3], .name = args[4] };
+        try check(io, arena, at);
+        if (args.len == 6) try runs(io, arena, at, args[5]);
+        return;
+    }
+    if (args.len != 7) return usage();
+    const zon = try Dir.cwd().readFileAllocOptions(io, args[4], arena, .limited(1 << 20), .of(u8), 0);
     const app = switch (try config.parse(arena, arena, zon)) {
         .app => |a| a,
         .refused => |refusals| {
-            config.logRefusals(args[3], refusals);
+            config.logRefusals(args[4], refusals);
             return error.BadConfig;
         },
     };
-    try bundle(io, arena, app, .{ .runner = args[1], .program = args[2], .config = args[3], .icon = if (std.mem.eql(u8, args[4], "-")) null else args[4], .out = args[5] });
+    try bundle(io, arena, app, .{ .os = try system(args[1]), .out = args[6], .name = app.name }, .{ .runner = args[2], .program = args[3], .config = args[4], .icon = if (std.mem.eql(u8, args[5], "-")) null else args[5] });
 }
 
 fn usage() error{Usage} {
-    std.log.err("usage: hull-bundle <hull> <program> <hull.zon> <icon.png|-> <out-dir>  |  --check <out-dir> <name>", .{});
+    std.log.err("usage: hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir>  |  --check <os> <out-dir> <name> [<frame.png>]", .{});
     return error.Usage;
 }
 
-const Paths = struct { runner: []const u8, program: []const u8, config: []const u8, icon: ?[]const u8, out: []const u8 };
+fn system(name: []const u8) error{UnknownSystem}!std.Target.Os.Tag {
+    return std.meta.stringToEnum(std.Target.Os.Tag, name) orelse error.UnknownSystem;
+}
 
-fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, p: Paths) !void {
-    const mac = builtin.target.os.tag == .macos;
-    const root = if (mac) try arena.print("{s}/{s}.app/Contents", .{ p.out, app.name }) else try arena.print("{s}/{s}", .{ p.out, app.name });
-    const exe_dir = if (mac) try arena.print("{s}/MacOS", .{root}) else root;
-    const res = if (mac) try arena.print("{s}/Resources", .{root}) else root;
+/// A bundle: the system it is for, the folder it is in and the app's name. What it holds, where.
+const Place = struct {
+    os: std.Target.Os.Tag,
+    out: []const u8,
+    name: []const u8,
+
+    fn root(p: Place, arena: std.mem.Allocator) ![]const u8 {
+        return if (p.os == .macos) arena.print("{s}/{s}.app/Contents", .{ p.out, p.name }) else arena.print("{s}/{s}", .{ p.out, p.name });
+    }
+
+    fn exeDir(p: Place, arena: std.mem.Allocator) ![]const u8 {
+        return if (p.os == .macos) arena.print("{s}/MacOS", .{try p.root(arena)}) else p.root(arena);
+    }
+
+    // The runner, as the system names a program.
+    fn exe(p: Place, arena: std.mem.Allocator) ![]const u8 {
+        return arena.print("{s}/{s}{s}", .{ try p.exeDir(arena), p.name, if (p.os == .windows) ".exe" else "" });
+    }
+
+    // Where the runner looks for the rest (`resources` in src/main.zig).
+    fn resources(p: Place, arena: std.mem.Allocator) ![]const u8 {
+        return if (p.os == .macos) arena.print("{s}/Resources", .{try p.root(arena)}) else p.root(arena);
+    }
+};
+
+const Paths = struct { runner: []const u8, program: []const u8, config: []const u8, icon: ?[]const u8 };
+
+fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, at: Place, p: Paths) !void {
+    const root = try at.root(arena);
+    const res = try at.resources(arena);
     const cwd = Dir.cwd();
-    try cwd.createDirPath(io, exe_dir);
+    try cwd.createDirPath(io, try at.exeDir(arena));
     try cwd.createDirPath(io, try arena.print("{s}/program", .{res}));
-    try cwd.copyFile(p.runner, cwd, try arena.print("{s}/{s}", .{ exe_dir, app.name }), io, .{});
+    try cwd.copyFile(p.runner, cwd, try at.exe(arena), io, .{});
     try cwd.copyFile(p.program, cwd, try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }), io, .{});
     try cwd.copyFile(p.config, cwd, try arena.print("{s}/hull.zon", .{res}), io, .{});
-    if (!mac) return;
+    if (at.os != .macos) return;
     const icon = if (p.icon) |path| try icns(io, arena, path, try arena.print("{s}/AppIcon.icns", .{res})) else false;
     try cwd.writeFile(io, .{ .sub_path = try arena.print("{s}/Info.plist", .{root}), .data = try plist(arena, app, icon) });
     // ad-hoc, so Apple silicon runs what was copied and the bundle is sealed; a release signs it properly
     for ([_][]const u8{
         try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }),
-        try arena.print("{s}/{s}.app", .{ p.out, app.name }),
+        try arena.print("{s}/{s}.app", .{ at.out, app.name }),
     }) |path| if (try sign(io, arena, path)) |why| {
         std.log.err("{s}: not signed: {s}", .{ path, why });
         return error.NotSigned;
@@ -156,21 +191,29 @@ test "what codesign refuses is told in its own words" {
     try std.testing.expect(std.mem.find(u8, why, "no/such/bundle.app") != null);
 }
 
-// The bundle in `out` is `name`'s: its executable, its program, its hull.zon and, on macOS, its Info.plist.
-fn check(io: Io, arena: std.mem.Allocator, out: []const u8, name: []const u8) !void {
-    const mac = builtin.target.os.tag == .macos;
-    const root = if (mac) try arena.print("{s}/{s}.app/Contents", .{ out, name }) else try arena.print("{s}/{s}", .{ out, name });
-    const exe = if (mac) try arena.print("{s}/MacOS/{s}", .{ root, name }) else try arena.print("{s}/{s}", .{ root, name });
-    const res = if (mac) try arena.print("{s}/Resources", .{root}) else root;
+// The bundle is the app's: its executable, its program, its hull.zon and, on macOS, its Info.plist.
+fn check(io: Io, arena: std.mem.Allocator, at: Place) !void {
+    const res = try at.resources(arena);
     const cwd = Dir.cwd();
-    try cwd.access(io, exe, .{});
+    try cwd.access(io, try at.exe(arena), .{});
     try cwd.access(io, try arena.print("{s}/hull.zon", .{res}), .{});
     var programs = try cwd.openDir(io, try arena.print("{s}/program", .{res}), .{ .iterate = true });
     defer programs.close(io);
     var it = programs.iterate();
     if (try it.next(io) == null) return error.NoProgram;
-    if (!mac) return;
-    const info = try cwd.readFileAlloc(io, try arena.print("{s}/Info.plist", .{root}), arena, .limited(1 << 16));
-    const named = try arena.print("<key>CFBundleName</key><string>{s}</string>", .{name});
+    if (at.os != .macos) return;
+    const info = try cwd.readFileAlloc(io, try arena.print("{s}/Info.plist", .{try at.root(arena)}), arena, .limited(1 << 16));
+    const named = try arena.print("<key>CFBundleName</key><string>{s}</string>", .{at.name});
     if (std.mem.find(u8, info, named) == null) return error.NotNamed;
+}
+
+// The app runs as it was packaged, from its own runner with nothing on its command line but where its frame goes.
+fn runs(io: Io, arena: std.mem.Allocator, at: Place, frame: []const u8) !void {
+    const r = try std.process.run(arena, io, .{ .argv = &.{ try at.exe(arena), "--headless", frame, "--at", "0.5" } });
+    if (!r.term.success()) {
+        std.log.err("{s} does not run as packaged:\n{s}", .{ at.name, r.stderr });
+        return error.DoesNotRun;
+    }
+    const png = try Dir.cwd().readFileAlloc(io, frame, arena, .limited(16 << 20));
+    if (!std.mem.startsWith(u8, png, "\x89PNG\r\n\x1a\n")) return error.NoFrame;
 }

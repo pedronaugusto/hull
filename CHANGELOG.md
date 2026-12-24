@@ -94,3 +94,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in, on any system, hull says so once.
 - An app whose bundle codesign refuses is not made, and the build says why in codesign's words. It was made unsealed
   without a word. Where there is no codesign the bundle is left unsigned, as before.
+- An app packaged for Linux or Windows starts: its runner looks for the app's files where the bundler puts them, and on
+  Windows is named `<name>.exe`. The layout is the target's, where it was that of the system the app is built on.
