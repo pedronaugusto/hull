@@ -8,13 +8,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- hull packages a terminal program as a desktop app: the program runs on a pseudo-terminal inside hull's window, libghostty-vt emulates the terminal and SDL3 draws it.
-- `addApp(b, hull, .{ .program, .config, .icon })` packages a program from its own build: on macOS a bundle named for the app, elsewhere the same layout in a folder. It returns `error.LazyDependencyNeeded` while hull's own dependencies are still to be fetched, for the build to return.
-- The app's `hull.zon`: its name, identifier and version, its window (size, policy, opacity, padding) and its terminal (font, theme). A file hull cannot read is refused with each refusal's line and column (`config.parse` returns `Parsed`).
-- The `hull-protocol` module, std and strand alone, through which a program inside hull reads and changes its settings while it runs. A program that only speaks it asks for hull with `.runner = false` and fetches nothing of the window's.
-- The runner, `hull`, in a window or headless (`--headless out.png`), with a keys script for the headless run (`headless.parsePresses`).
-- The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is `hull-protocol` alone, and asking for the runner there stops the build naming why.
-- A macOS target builds on a Mac, for either architecture and however it is named (`-Dtarget=aarch64-macos` on an Apple silicon Mac), with Apple's SDK as `xcrun` finds it.
+- hull packages a terminal program as a desktop app: the program runs on a pseudo-terminal inside hull's window,
+  libghostty-vt emulates the terminal and SDL3 draws it.
+- `addApp(b, hull, .{ .program, .config, .icon })` packages a program from its own build: on macOS a bundle named for
+  the app, elsewhere the same layout in a folder. It returns `error.LazyDependencyNeeded` while hull's own dependencies
+  are still to be fetched, for the build to return.
+- The app's `hull.zon`: its name, identifier and version, its window (size, policy, opacity, padding) and its terminal
+  (font, theme). A file hull cannot read is refused with each refusal's line and column (`config.parse` returns
+  `Parsed`).
+- The `hull-protocol` module, std and strand alone, through which a program inside hull reads and changes its settings
+  while it runs. A program that only speaks it asks for hull with `.runner = false` and fetches nothing of the window's.
+- The runner, `hull`, in a window or headless (`--headless out.png`), with a keys script for the headless run
+  (`headless.parsePresses`).
+- The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is
+  `hull-protocol` alone, and asking for the runner there stops the build naming why.
+- A macOS target builds on a Mac, for either architecture and however it is named (`-Dtarget=aarch64-macos` on an Apple
+  silicon Mac), with Apple's SDK as `xcrun` finds it.
 
 ### Changed
 
@@ -82,8 +91,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A glyph or a picture the graphics device could not take is given to it again with the next frame. It was remembered as
   taken, and stayed missing until the program sent it anew or the text changed its size.
 - Where a program's start fails for want of a thread, the threads already started end before their memory is freed.
-- An app's own colours stay over its theme when the player comes back to it from another, and a program that asks whether
-  the terminal is dark is answered by the background drawn, the app's own included.
+- An app's own colours stay over its theme when the player comes back to it from another, and a program that asks
+  whether the terminal is dark is answered by the background drawn, the app's own included.
 - `cursor_blink`, `bold_is_bright` and the palette's entries 16 to 255 do what they say: hull.zon took them and nothing
   came of them. A program that asks for a blinking cursor has one too.
 - The marks on a character are drawn: decomposed text, as many file names are, lost its accents, and a vowel sign its
