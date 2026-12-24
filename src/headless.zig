@@ -83,10 +83,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, s: *Session, opts: Options) !void
             const wait: Milliseconds = .fromRaw(@intFromFloat(std.math.clamp((until - seconds(start, now(io))) * 1000, 0, 5))); // safe: clamped to 5
             try io.sleep(wait.toIoDuration(), .awake);
         }
-        switch (st.service(io, s)) {
-            .fullscreen => st.windowFullscreen(s, st.fullscreen),
-            else => {},
-        }
+        if (st.service(io, s).fullscreen) st.windowFullscreen(s, st.fullscreen);
     }
 }
 

@@ -59,3 +59,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sums of its place and its size overflowed, which ended the window.
 - With a `close_key` the close button sends the program its key and the window waits for it to end, where SDL's own quit
   behind the button ended the program half a second later. A second press closes the window at once.
+- Settings a program changes together each take effect: full screen and a theme in one go are both applied, where only
+  the last of them was.

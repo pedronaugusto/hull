@@ -139,6 +139,7 @@ test {
     _ = @import("png.zig");
     _ = @import("cli.zig");
     _ = @import("settings.zig");
+    _ = @import("settings_test.zig");
     _ = @import("Program.zig");
     _ = @import("headless.zig");
     _ = @import("window_test.zig");

@@ -61,7 +61,13 @@ pub const Saved = struct {
     fullscreen: ?bool = null,
 };
 
-pub const Effect = enum { none, redraw, fullscreen };
+/// What the window is to do about settings that changed: each on its own, as several may change together.
+pub const Effects = struct {
+    /// Draw a frame.
+    redraw: bool = false,
+    /// Go where `Settings.fullscreen` says.
+    fullscreen: bool = false,
+};
 
 pub const Settings = struct {
     gpa: std.mem.Allocator,
@@ -225,14 +231,14 @@ pub const Settings = struct {
 
     /// Reads what the program sent and answers it; what the window must do
     /// about it.
-    pub fn service(st: *Settings, io: std.Io, s: *Session) Effect {
-        if (!s.spawned or !s.program.talks()) return .none;
-        var effect: Effect = .none;
+    pub fn service(st: *Settings, io: std.Io, s: *Session) Effects {
+        if (!s.spawned or !s.program.talks()) return .{};
+        var effects: Effects = .{};
         var buf: [4096]u8 = undefined;
         while (true) {
             const n = s.program.hear(&buf);
             if (n == 0) break;
-            st.lines.feed(st.gpa, buf[0..n]) catch return effect;
+            st.lines.feed(st.gpa, buf[0..n]) catch return effects;
         }
         while (st.lines.next(&st.scratch, st.gpa) catch null) |line| {
             var arena: std.heap.ArenaAllocator = .init(st.gpa);
@@ -248,17 +254,18 @@ pub const Settings = struct {
                         st.send(s, .{ .refused = .{ .name = req.name, .reason = words.refusal(err) } });
                         continue;
                     };
-                    if (e != .none) effect = e;
+                    effects.redraw = effects.redraw or e.redraw;
+                    effects.fullscreen = effects.fullscreen or e.fullscreen;
                     st.changed(s, req.name);
                 },
                 else => {},
             }
         }
-        return effect;
+        return effects;
     }
 
     /// One setting to a new value, applied and kept.
-    pub fn set(st: *Settings, io: std.Io, s: *Session, name: []const u8, value: hp.Value) !Effect {
+    pub fn set(st: *Settings, io: std.Io, s: *Session, name: []const u8, value: hp.Value) !Effects {
         defer st.save(io);
         if (std.mem.eql(u8, name, "theme")) {
             const v = switch (value) {
@@ -268,7 +275,7 @@ pub const Settings = struct {
             const th = theme.byName(v) orelse return error.UnknownTheme;
             st.theme = th.name;
             s.setTheme(th.*);
-            return .redraw;
+            return .{ .redraw = true };
         }
         if (std.mem.eql(u8, name, "background_opacity")) {
             const v = hp.asNumber(value) orelse return error.NotANumber;
@@ -276,28 +283,28 @@ pub const Settings = struct {
             // kept while unavailable, for when the window is windowed again
             st.opacity = config.clampOpacity(@intFromFloat(@round(v)));
             s.vt.opacity = st.drawnOpacity();
-            return .redraw;
+            return .{ .redraw = true };
         }
         if (std.mem.eql(u8, name, "font_size")) {
             const v = hp.asNumber(value) orelse return error.NotANumber;
             if (v < 8 or v > 40) return error.OutOfRange;
             st.font_size = @floatCast(v);
             try s.setFontSize(st.font_size);
-            return .redraw;
+            return .{ .redraw = true };
         }
         if (std.mem.eql(u8, name, "padding")) {
             const v = hp.asNumber(value) orelse return error.NotANumber;
             if (v < 0 or v > 64) return error.OutOfRange;
             st.padding = @intFromFloat(@round(v));
             s.setPadding(st.padding);
-            return .redraw;
+            return .{ .redraw = true };
         }
         if (std.mem.eql(u8, name, "fullscreen")) {
             st.fullscreen = switch (value) {
                 .boolean => |b| b,
                 else => return error.NotAToggle,
             };
-            return .fullscreen;
+            return .{ .fullscreen = true };
         }
         return error.UnknownSetting;
     }

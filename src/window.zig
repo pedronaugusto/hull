@@ -310,11 +310,9 @@ pub const Loop = struct {
             l.w.dirty = true;
         }
         const full = l.window.getFlags().fullscreen;
-        switch (l.st.service(l.opts.io, s)) {
-            .none => {},
-            .redraw => l.w.dirty = true,
-            .fullscreen => if (l.st.fullscreen != full) fullscreen(l.window, l.st.fullscreen),
-        }
+        const effects = l.st.service(l.opts.io, s);
+        if (effects.redraw) l.w.dirty = true;
+        if (effects.fullscreen and l.st.fullscreen != full) fullscreen(l.window, l.st.fullscreen);
         if (full != l.st.is_fullscreen) {
             l.st.windowFullscreen(s, full);
             l.w.dirty = true;
