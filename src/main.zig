@@ -74,11 +74,24 @@ pub fn main(init: std.process.Init) !void {
         try headless.run(gpa, io, &s, .{ .out = out, .at = cli.at, .also = cli.also, .presses = presses, .fullscreen = cli.fullscreen });
         return;
     }
-    try window.run(gpa, .{ .app = app, .bytes = bytes, .fallback = fallback.items, .argv = argv, .env = init.environ_map, .cwd = init.environ_map.get("HOME") }, .{
+    try window.run(gpa, .{ .app = app, .bytes = bytes, .fallback = fallback.items, .argv = argv, .env = init.environ_map, .cwd = startIn(cli.app == null and dir != null, try std.process.currentPathAlloc(io, arena), init.environ_map.get("HOME")) }, .{
         .snap = init.environ_map.get("HULL_SNAP"),
         .diag = init.environ_map.get("HULL_DIAG") != null,
         .io = io,
     });
+}
+
+// Where the program starts: null for the folder hull was started in, which its arguments are named from. An app
+// opened as one is started in no folder of the player's, and at the root by macOS: it starts in their home.
+fn startIn(bundle: bool, current: []const u8, home: ?[]const u8) ?[]const u8 {
+    return if (bundle or std.mem.eql(u8, current, "/")) home else null;
+}
+
+test "a program named on the command line starts where hull was started, and an app's in the player's home" {
+    try std.testing.expectEqual(null, startIn(false, "/tmp/notes", "/home/a"));
+    try std.testing.expectEqualStrings("/home/a", startIn(true, "/tmp/notes", "/home/a").?);
+    try std.testing.expectEqualStrings("/home/a", startIn(false, "/", "/home/a").?);
+    try std.testing.expectEqual(null, startIn(true, "/", null));
 }
 
 // The app in `dir`'s hull.zon; what it was refused for is logged.

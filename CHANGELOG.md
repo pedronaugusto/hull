@@ -75,3 +75,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The window draws its text at the scale its display is set to, and at the new one when it moves to another display or
   the setting changes, where it kept the pixels of the display it opened on. On Windows and X11 that is the display's
   own scale setting, which the size of the text did not follow.
+- A program given on hull's command line runs in the folder hull was started in, so a file named after it is the one
+  meant; it ran in the home folder. A packaged app's program still starts there.
