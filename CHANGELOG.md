@@ -90,3 +90,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   vowel. The character and its marks are shaped together, in the first face that has them all.
 - With `--also`, the frame `--headless` names is at the path it names, and the further ones are `-1`, `-2` and so on in
   the order given. The one asked for was numbered with the others, and its path left empty.
+- On Windows the player's settings are kept, under `%APPDATA%`; and where the environment names no folder to keep them
+  in, on any system, hull says so once.

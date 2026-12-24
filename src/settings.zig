@@ -113,7 +113,8 @@ pub const Settings = struct {
 
     /// The player's choices for app `id`, kept in its folder:
     /// ~/Library/Application Support/<id>/hull-settings.json on macOS,
-    /// $XDG_CONFIG_HOME/<id>/ (~/.config) elsewhere.
+    /// %APPDATA%\\<id>\\ on Windows, $XDG_CONFIG_HOME/<id>/ (~/.config)
+    /// elsewhere.
     pub fn load(st: *Settings, io: std.Io, env: *const std.process.Environ.Map, id: []const u8) void {
         st.read(io, env, id) catch |err| switch (err) {
             error.FileNotFound => {}, // nothing chosen yet
@@ -123,11 +124,10 @@ pub const Settings = struct {
 
     fn read(st: *Settings, io: std.Io, env: *const std.process.Environ.Map, id: []const u8) !void {
         const a = st.arena.allocator();
-        const home = env.get("HOME") orelse return;
-        const dir = if (builtin.target.os.tag == .macos)
-            try std.Io.Dir.path.join(a, &.{ home, "Library", "Application Support", id })
-        else
-            try std.Io.Dir.path.join(a, &.{ env.get("XDG_CONFIG_HOME") orelse try std.Io.Dir.path.join(a, &.{ home, ".config" }), id });
+        const dir = try folder(a, builtin.target.os.tag, env, id) orelse {
+            log.warn("no folder to keep the player's settings in: they hold until the app closes", .{});
+            return;
+        };
         st.path = try std.Io.Dir.path.join(a, &.{ dir, "hull-settings.json" });
         const bytes = try input.read(io, st.path.?, a, input.settings_limit);
         const saved = try @import("strand").json.parseLeaky(Saved, a, bytes, .{ .ignore_unknown_fields = true }, .{});
@@ -138,6 +138,23 @@ pub const Settings = struct {
         if (saved.font_size) |v| st.font_size = std.math.clamp(v, 8, 40);
         if (saved.padding) |v| st.padding = @min(v, 64);
         if (saved.fullscreen) |v| st.fullscreen = v;
+    }
+
+    // App `id`'s own folder on `os`, or null where the environment names none.
+    fn folder(a: std.mem.Allocator, os: std.Target.Os.Tag, env: *const std.process.Environ.Map, id: []const u8) std.mem.Allocator.Error!?[]const u8 {
+        const join = std.Io.Dir.path.join;
+        const home = named(env, "HOME");
+        return switch (os) {
+            .macos => try join(a, &.{ home orelse return null, "Library", "Application Support", id }),
+            .windows => try join(a, &.{ named(env, "APPDATA") orelse return null, id }),
+            else => if (named(env, "XDG_CONFIG_HOME")) |dir| try join(a, &.{ dir, id }) else try join(a, &.{ home orelse return null, ".config", id }),
+        };
+    }
+
+    // A variable that says something: one set to nothing names no folder.
+    fn named(env: *const std.process.Environ.Map, name: []const u8) ?[]const u8 {
+        const value = env.get(name) orelse return null;
+        return if (value.len > 0) value else null;
     }
 
     fn save(st: *Settings, io: std.Io) void {
@@ -334,3 +351,20 @@ pub const Settings = struct {
         if (st.padding != s.app.terminal.padding_x) s.setPadding(st.padding);
     }
 };
+
+test "the player's settings are kept in the app's folder where each system has them" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env: std.process.Environ.Map = .init(a);
+    const path = std.Io.Dir.path;
+    for ([_]std.Target.Os.Tag{ .macos, .windows, .linux }) |os| try std.testing.expectEqual(null, try Settings.folder(a, os, &env, "id"));
+    try env.put("APPDATA", "roaming");
+    try std.testing.expectEqualStrings(try path.join(a, &.{ "roaming", "id" }), (try Settings.folder(a, .windows, &env, "id")).?);
+    try env.put("HOME", "home");
+    try env.put("XDG_CONFIG_HOME", "");
+    try std.testing.expectEqualStrings(try path.join(a, &.{ "home", ".config", "id" }), (try Settings.folder(a, .linux, &env, "id")).?);
+    try std.testing.expectEqualStrings(try path.join(a, &.{ "home", "Library", "Application Support", "id" }), (try Settings.folder(a, .macos, &env, "id")).?);
+    try env.put("XDG_CONFIG_HOME", "config");
+    try std.testing.expectEqualStrings(try path.join(a, &.{ "config", "id" }), (try Settings.folder(a, .linux, &env, "id")).?);
+}
