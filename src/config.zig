@@ -133,6 +133,8 @@ pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const
     };
     app_.terminal.background_opacity = clampOpacity(app_.terminal.background_opacity);
     var refused: std.ArrayList(Refusal) = .empty;
+    try refuseBytes(arena, source, &refused);
+    if (refused.items.len > 0) return .{ .refused = refused.items };
     for ([_][]const []const u8{ &.{app_.terminal.theme}, app_.terminal.featured_themes }) |names| for (names) |n| if (theme.byName(n) == null) {
         const at = try written(arena, source, n);
         try refused.append(arena, .{ .line = at.line, .column = at.column, .message = try arena.print("no theme is named '{s}': Ghostty's names, lower case, words joined by '-'", .{n}) });
@@ -143,7 +145,7 @@ pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const
 
 /// Where the string `value` is written in `source`: the first string literal that reads as it. One the parse
 /// read is always there.
-fn written(arena: std.mem.Allocator, source: [:0]const u8, value: []const u8) error{OutOfMemory}!struct { line: usize, column: usize } {
+fn written(arena: std.mem.Allocator, source: [:0]const u8, value: []const u8) error{OutOfMemory}!Place {
     var tokens: std.zig.Tokenizer = .init(source);
     var start: usize = 0;
     while (true) {
@@ -159,9 +161,37 @@ fn written(arena: std.mem.Allocator, source: [:0]const u8, value: []const u8) er
             break;
         }
     }
-    const line = std.mem.countScalar(u8, source[0..start], '\n') + 1;
+    return place(source, start);
+}
+
+// Refuses every text in `source` that is not UTF-8, in its own bytes or in the ones an escape makes: ZON takes
+// both. A name goes to the platform as text, which takes neither.
+fn refuseBytes(arena: std.mem.Allocator, source: [:0]const u8, refused: *std.ArrayList(Refusal)) error{OutOfMemory}!void {
+    var tokens: std.zig.Tokenizer = .init(source);
+    while (true) {
+        const token = tokens.next();
+        const spelled = source[token.loc.start..token.loc.end];
+        const text = switch (token.tag) {
+            .eof => return,
+            .multiline_string_literal_line => spelled,
+            .string_literal => std.zig.string_literal.parseAlloc(arena, spelled) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.InvalidLiteral => continue,
+            },
+            else => continue,
+        };
+        if (std.unicode.utf8ValidateSlice(text)) continue;
+        const at = place(source, token.loc.start);
+        try refused.append(arena, .{ .line = at.line, .column = at.column, .message = "this text is not UTF-8: a character is written as itself, or by its number as \\u{e9}" });
+    }
+}
+
+const Place = struct { line: usize, column: usize };
+
+// The line and column of `source[start]`, each from 1.
+fn place(source: []const u8, start: usize) Place {
     const line_start = if (std.mem.findScalarLast(u8, source[0..start], '\n')) |nl| nl + 1 else 0;
-    return .{ .line = line, .column = start - line_start + 1 };
+    return .{ .line = std.mem.countScalar(u8, source[0..start], '\n') + 1, .column = start - line_start + 1 };
 }
 
 /// Logs each of `refusals`, under `path`, for a person to read.

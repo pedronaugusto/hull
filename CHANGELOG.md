@@ -50,4 +50,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A title the program sets reaches the window as text: a character cut off at its end is left out, and so are control
   characters. libghostty-vt cuts a title at 1024 bytes, inside a character where one lies across, and macOS ended hull
   for a title that is not UTF-8.
+- A text of `hull.zon` that is not UTF-8, in its own bytes or by an escape such as `\xff`, is refused with its line and
+  column, when the app is packaged and when hull reads it, where macOS ended hull for such a name.
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.

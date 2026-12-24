@@ -82,3 +82,27 @@ test "any bytes read to an app or to refusals, each at a place in the input" {
         }
     }.one, .{ .cases = 3000, .seed = 0x2012 });
 }
+
+test "a text that is not UTF-8 is refused where it is written, whichever field it is and however it is spelled" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const a = state.allocator();
+    const cases = [_]struct { source: [:0]const u8, line: usize, column: usize }{
+        .{ .source = ".{ .name = \"a\\xffb\" }", .line = 1, .column = 12 },
+        .{ .source = ".{ .name = \"a\xffb\" }", .line = 1, .column = 12 },
+        .{ .source = ".{\n    .name = \"é\",\n    .program = .{ \"ok\", \"cut\\xe4\\xb8\" },\n}", .line = 3, .column = 25 },
+        .{ .source = ".{ .name =\n    \\\\cut\xc3\n}", .line = 2, .column = 5 },
+        .{ .source = ".{ .terminal = .{ .theme = \"\\xff\" } }", .line = 1, .column = 28 },
+    };
+    for (cases) |case| {
+        const refusals = (try config.parse(testing.allocator, a, case.source)).refused;
+        try testing.expectEqual(@as(usize, 1), refusals.len);
+        try testing.expectEqual(case.line, refusals[0].line);
+        try testing.expectEqual(case.column, refusals[0].column);
+        try testing.expect(std.mem.find(u8, refusals[0].message, "UTF-8") != null);
+    }
+    // the same character as itself, by its number and in its bytes
+    for ([_][:0]const u8{ ".{ .name = \"é\" }", ".{ .name = \"\\u{e9}\" }", ".{ .name = \"\\xc3\\xa9\" }" }) |source| {
+        try testing.expectEqualStrings("é", (try config.parse(testing.allocator, a, source)).app.name);
+    }
+}
