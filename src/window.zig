@@ -150,6 +150,8 @@ pub const Loop = struct {
         // the app's own name in the menu and the Dock, never hull's
         try zplatform.app.setMetadata(.{ .name = name, .version = version, .identifier = id });
         zplatform.hints.set(zplatform.c.hints.SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "1", .{}) catch log.debug("full screen as the environment's own hint has it", .{});
+        // SDL would follow the close of its last window with a quit of its own, which the loop takes for a second asking
+        try zplatform.hints.set(zplatform.c.hints.SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0", .{ .priority = .override });
         zplatform.init(.{ .video = true }) catch |err| {
             sayWhy();
             return err;

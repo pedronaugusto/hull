@@ -57,3 +57,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   libghostty-vt writes all of them.
 - A kitty picture placed or stretched past what pixels are counted in is left out or drawn like any other. hull's own
   sums of its place and its size overflowed, which ended the window.
+- With a `close_key` the close button sends the program its key and the window waits for it to end, where SDL's own quit
+  behind the button ended the program half a second later. A second press closes the window at once.

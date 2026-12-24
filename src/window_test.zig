@@ -182,3 +182,16 @@ test "the close key is the program's to answer, and a second close is hull's" {
     try push(.window_close_requested);
     try testing.expect(!try rig.loop.turn());
 }
+
+// How SDL's platforms say a window was asked to close: what follows from it is SDL's own.
+extern fn SDL_SendWindowEvent(window: *zplatform.video.Window, event_type: u32, data1: c_int, data2: c_int) bool;
+
+test "the close button asks the program once, and the window stays until it has answered" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    try rig.open(.{ .close_key = "q" }, "stty raw; printf '\\033]2;ready\\007'; head -c 1 >/dev/null; printf '\\033]2;saving\\007'; sleep 0.2; printf '\\033]2;saved\\007'; sleep 20", "");
+    defer rig.close();
+    try rig.until("ready");
+    try testing.expect(SDL_SendWindowEvent(rig.loop.window, events.EventType.window_close_requested.toRaw(), 0, 0));
+    try rig.until("saved");
+}
