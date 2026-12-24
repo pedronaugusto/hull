@@ -59,23 +59,28 @@ pub const Cpu = struct {
         @memset(p.canvas.px, premul(ground));
     }
 
-    fn atlasUpload(ptr: *anyopaque, r: Rect, pixels: []const u8) void {
+    fn atlasUpload(ptr: *anyopaque, r: Rect, pixels: []const u8) bool {
         const p = self(ptr);
         for (0..r.h) |j| {
             const at = (@as(usize, @intCast(r.y)) + j) * render.atlas_size + @as(usize, @intCast(r.x));
             @memcpy(p.atlas[at..][0..r.w], pixels[j * r.w ..][0..r.w]);
         }
+        return true;
     }
 
-    fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) void {
+    fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) bool {
         const p = self(ptr);
         const px = p.gpa.alloc(u32, @as(usize, w) * h) catch |err| {
             std.log.warn("a picture not drawn: {t}", .{err});
-            return;
+            return false;
         };
         for (px, 0..) |*o, i| o.* = premul(.{ .r = rgba[i * 4], .g = rgba[i * 4 + 1], .b = rgba[i * 4 + 2], .a = rgba[i * 4 + 3] });
         if (p.images.fetchRemove(key)) |old| p.gpa.free(old.value.px);
-        p.images.put(p.gpa, key, .{ .w = w, .h = h, .px = px }) catch p.gpa.free(px);
+        p.images.put(p.gpa, key, .{ .w = w, .h = h, .px = px }) catch {
+            p.gpa.free(px);
+            return false;
+        };
+        return true;
     }
 
     fn drop(ptr: *anyopaque, key: u64) void {

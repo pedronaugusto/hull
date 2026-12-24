@@ -40,11 +40,13 @@ pub const Backend = struct {
     pub const VTable = struct {
         /// A frame of `w`×`h` device pixels, cleared to `ground`.
         begin: *const fn (*anyopaque, w: u32, h: u32, ground: Color) void,
-        /// Coverage pixels into the atlas at `r` (row-major, `r.w` wide).
-        atlas: *const fn (*anyopaque, r: Rect, pixels: []const u8) void,
+        /// Coverage pixels into the atlas at `r` (row-major, `r.w` wide). Whether they are there.
+        atlas: *const fn (*anyopaque, r: Rect, pixels: []const u8) bool,
         /// RGBA pixels, straight alpha, as the image `key`: new, or new
         /// pixels for it (the same size reuses what holds the old ones).
-        image: *const fn (*anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) void,
+        /// Whether it holds them: one that does not is given them again
+        /// when the picture is next drawn.
+        image: *const fn (*anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) bool,
         /// The image `key` is no longer needed.
         drop: *const fn (*anyopaque, key: u64) void,
         rect: *const fn (*anyopaque, r: Rect, color: Color) void,
@@ -355,7 +357,8 @@ pub const Renderer = struct {
         }
         const s: Slot = .{ .x = @intCast(r.shelf_x), .y = @intCast(r.shelf_y), .w = @intCast(bm.w), .h = @intCast(bm.h), .left = @intCast(bm.left), .top = @intCast(bm.top) };
         if (bm.w > 0 and bm.h > 0) {
-            r.backend.vtable.atlas(r.backend.ptr, .{ .x = s.x, .y = s.y, .w = bm.w, .h = bm.h }, bm.pixels);
+            // not there: not remembered, so it is rasterised again when it is next drawn
+            if (!r.backend.vtable.atlas(r.backend.ptr, .{ .x = s.x, .y = s.y, .w = bm.w, .h = bm.h }, bm.pixels)) return null;
             stats.uploads += 1;
             stats.upload_bytes += bm.pixels.len;
         }
@@ -479,7 +482,7 @@ pub const Renderer = struct {
             }
             break :blk out;
         };
-        r.backend.vtable.image(r.backend.ptr, key, iw, ih, rgba);
+        if (!r.backend.vtable.image(r.backend.ptr, key, iw, ih, rgba)) return false;
         r.images.put(r.gpa, key, .{ .seen = r.frame, .generation = generation }) catch return false;
         stats.uploads += 1;
         stats.upload_bytes += rgba.len;

@@ -35,7 +35,7 @@ pub const Gpu = struct {
     /// pixels, alpha and all, as premultiplied 0xAARRGGBB words.
     want_snap: bool = false,
     snap: std.ArrayList(u32) = .empty,
-    /// The frame's first failure, for `finish`: a backend's calls return nothing.
+    /// The frame's first failure, for `finish`: the calls that draw return nothing.
     failed: ?Error = null,
 
     pub const Error = zplatform.Error || std.mem.Allocator.Error;
@@ -79,6 +79,12 @@ pub const Gpu = struct {
         result catch |err| {
             if (g.failed == null) g.failed = err;
         };
+    }
+
+    // As `keep`, for the calls that say whether they did it.
+    fn kept(g: *Gpu, result: Error!void) bool {
+        g.keep(result);
+        return if (result) |_| true else |_| false;
     }
 
     // The atlas as it begins: white, and no coverage anywhere.
@@ -132,23 +138,27 @@ pub const Gpu = struct {
         g.keep(g.r.setDrawBlendMode(g.blend));
     }
 
-    fn atlasUpload(ptr: *anyopaque, r: Rect, pixels: []const u8) void {
+    fn atlasUpload(ptr: *anyopaque, r: Rect, pixels: []const u8) bool {
         const g = self(ptr);
-        const n = @as(usize, r.w) * r.h;
-        g.scratch.resize(g.gpa, n * 4) catch |err| return g.keep(err);
-        for (0..n) |i| g.scratch.items[i * 4 ..][0..4].* = .{ 255, 255, 255, pixels[i] };
-        // SDL keeps the draws queued before an update ahead of it
-        g.keep(g.atlas.update(sdlRect(r), g.scratch.items, @intCast(r.w * 4)));
+        return g.kept(g.newGlyph(r, pixels));
     }
 
-    fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) void {
+    fn newGlyph(g: *Gpu, r: Rect, pixels: []const u8) Error!void {
+        const n = @as(usize, r.w) * r.h;
+        try g.scratch.resize(g.gpa, n * 4);
+        for (0..n) |i| g.scratch.items[i * 4 ..][0..4].* = .{ 255, 255, 255, pixels[i] };
+        // SDL keeps the draws queued before an update ahead of it
+        try g.atlas.update(sdlRect(r), g.scratch.items, @intCast(r.w * 4));
+    }
+
+    fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) bool {
         const g = self(ptr);
         uploaded += 1;
         uploaded_bytes += rgba.len;
         if (g.images.getPtr(key)) |held| if (held.w == w and held.h == h) {
-            return g.keep(held.tex.update(null, rgba, @intCast(w * 4)));
+            return g.kept(held.tex.update(null, rgba, @intCast(w * 4)));
         };
-        g.keep(g.newImage(key, w, h, rgba));
+        return g.kept(g.newImage(key, w, h, rgba));
     }
 
     fn newImage(g: *Gpu, key: u64, w: u32, h: u32, rgba: []const u8) Error!void {

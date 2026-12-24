@@ -69,3 +69,47 @@ test "a picture placed past what a pixel is counted in is left out, and one stre
         try testing.expectEqual(@as(u32, @intCast(p - 1)), rig.draw(placed).images); // safe: up to 5
     }
 }
+
+/// The CPU's backend, but that it refuses the next pixels given to it as often as `refusals` says.
+const Refusing = struct {
+    var refusals: u32 = 0;
+    var vtable: render.Backend.VTable = undefined;
+    var whole: *const render.Backend.VTable = undefined;
+
+    fn over(b: render.Backend) render.Backend {
+        whole = b.vtable;
+        vtable = b.vtable.*;
+        vtable.atlas = atlas;
+        vtable.image = image;
+        return .{ .ptr = b.ptr, .vtable = &vtable };
+    }
+
+    fn refuses() bool {
+        if (refusals == 0) return false;
+        refusals -= 1;
+        return true;
+    }
+
+    fn atlas(ptr: *anyopaque, r: render.Rect, pixels: []const u8) bool {
+        return !refuses() and whole.atlas(ptr, r, pixels);
+    }
+
+    fn image(ptr: *anyopaque, key: u64, w: u32, h: u32, rgba: []const u8) bool {
+        return !refuses() and whole.image(ptr, key, w, h, rgba);
+    }
+};
+
+test "a glyph or a picture the backend could not take is given to it again with the next frame" {
+    for ([_][]const u8{ "a", "\x1b_Ga=T,f=32,s=1,v=1,i=1,p=1,q=2,C=1;/////w==\x1b\\" }) |bytes| {
+        var rig: Rig = undefined;
+        try rig.init();
+        defer rig.deinit();
+        rig.r.backend = Refusing.over(rig.cpu.backend());
+        Refusing.refusals = 1;
+        try testing.expectEqual(@as(u32, 0), rig.draw(bytes).uploads);
+        const next = rig.draw("");
+        try testing.expectEqual(@as(u32, 1), next.uploads);
+        try testing.expectEqual(@as(u32, 1), next.glyphs + next.images);
+        try testing.expectEqual(@as(u32, 0), rig.draw("").uploads);
+    }
+}

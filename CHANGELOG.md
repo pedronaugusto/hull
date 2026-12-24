@@ -79,3 +79,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   meant; it ran in the home folder. A packaged app's program still starts there.
 - hull keeps the times of its frames and keys only while `HULL_DIAG` asks for the report on them, and the last 16384 of
   each. They were kept for every frame of every window, and never let go.
+- A glyph or a picture the graphics device could not take is given to it again with the next frame. It was remembered as
+  taken, and stayed missing until the program sent it anew or the text changed its size.
