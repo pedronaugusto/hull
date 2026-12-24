@@ -261,3 +261,18 @@ test "on a display of another scale the text keeps its size in points, and the g
     try testing.expectEqual(@as(f32, 1), s.layout.scale);
     try testing.expectEqual([2]u16{ 60, 12 }, [2]u16{ s.vt.cols, s.vt.rows });
 }
+
+test "what a frame and a key took is kept only for the report that was asked for" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    try rig.open(.{}, "stty raw -echo; printf '\\033]2;ready\\007'; exec cat", "");
+    defer rig.close();
+    try rig.until("ready");
+    try press(.a, .{}, "a");
+    for (0..20) |_| {
+        rig.loop.w.dirty = true;
+        try testing.expect(try rig.loop.turn());
+    }
+    try testing.expectEqual(0, rig.loop.w.draws.items.items.len);
+    try testing.expectEqual(0, rig.loop.w.latencies.items.items.len);
+}

@@ -55,8 +55,8 @@ const Win = struct {
     dirty: bool = true,
     key_at: ?Instant = null,
     output_at: ?Instant = null,
-    latencies: std.ArrayList(Span) = .empty,
-    draws: std.ArrayList(Span) = .empty,
+    latencies: diag.Samples = .{},
+    draws: diag.Samples = .{},
     /// Whether each key is said (HULL_DIAG).
     diag: bool = false,
 };
@@ -362,13 +362,13 @@ pub const Loop = struct {
         _ = l.s.draw(&l.r);
         l.drawn(l.gpu.finish());
         const t1 = now(l.opts.io);
-        l.w.draws.append(l.gpa, t0.saturatingDurationTo(t1)) catch log.debug("a frame's time not kept: the report is short, the frame is not", .{});
+        if (l.opts.diag) l.w.draws.keep(l.gpa, t0.saturatingDurationTo(t1));
         if (l.gpu.snap.items.len > 0) {
             diag.saveSnap(l.gpa, l.opts.io, l.snap_path, l.gpu.snap.items, l.gpu.w, l.gpu.h) catch |err| log.warn("{s}: {t}; the frame not written", .{ l.snap_path, err });
             l.gpu.snap.clearRetainingCapacity();
         }
         if (l.w.output_at == null) return;
-        l.w.latencies.append(l.gpa, l.w.key_at.?.saturatingDurationTo(t1)) catch log.debug("a key's time not kept", .{});
+        if (l.opts.diag) l.w.latencies.keep(l.gpa, l.w.key_at.?.saturatingDurationTo(t1));
         l.w.key_at = null;
         l.w.output_at = null;
     }
@@ -401,8 +401,8 @@ fn report(gpa: std.mem.Allocator, l: *Loop) void {
 
 fn reportTo(o: *std.Io.Writer, l: *Loop) !void {
     try o.print("hull (SDL3, {s}): {d}x{d} cells, window in {d:.1} ms\n", .{ video.getCurrentDriver() orelse "?", l.s.vt.cols, l.s.vt.rows, seconds(l.t_main, l.t_window) * 1000 });
-    try diag.stat(o, "key to frame", l.w.latencies.items);
-    try diag.stat(o, "draw + present", l.w.draws.items);
+    try diag.stat(o, "key to frame", l.w.latencies.items.items);
+    try diag.stat(o, "draw + present", l.w.draws.items.items);
     if (diag.usage(diag.getpid())) |ru| try o.print("memory: {d:.1} MB footprint, {d:.1} MB resident\n", .{ mb(ru.phys_footprint), mb(ru.resident_size) });
 }
 

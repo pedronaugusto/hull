@@ -77,3 +77,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   own scale setting, which the size of the text did not follow.
 - A program given on hull's command line runs in the folder hull was started in, so a file named after it is the one
   meant; it ran in the home folder. A packaged app's program still starts there.
+- hull keeps the times of its frames and keys only while `HULL_DIAG` asks for the report on them, and the last 16384 of
+  each. They were kept for every frame of every window, and never let go.

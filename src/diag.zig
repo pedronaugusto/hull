@@ -37,6 +37,36 @@ pub fn usage(pid: c_int) ?RusageInfoV2 {
     return ri;
 }
 
+/// The last `most` of what was measured.
+pub const Samples = struct {
+    items: std.ArrayList(Span) = .empty,
+    /// Where the next goes once there are `most`: the oldest.
+    next: usize = 0,
+
+    pub const most = 16 * 1024;
+
+    pub fn deinit(s: *Samples, gpa: std.mem.Allocator) void {
+        s.items.deinit(gpa);
+    }
+
+    /// Keeps `x`; in want of memory the report is short of it, and nothing else is.
+    pub fn keep(s: *Samples, gpa: std.mem.Allocator, x: Span) void {
+        if (s.items.items.len < most) return s.items.append(gpa, x) catch std.log.debug("a time measured is not kept", .{});
+        s.items.items[s.next] = x;
+        s.next = (s.next + 1) % most;
+    }
+};
+
+test "of what was measured the last are kept" {
+    var s: Samples = .{};
+    defer s.deinit(std.testing.allocator);
+    for (0..Samples.most + 2) |i| s.keep(std.testing.allocator, .fromRaw(@intCast(i)));
+    try std.testing.expectEqual(Samples.most, s.items.items.len);
+    std.mem.sort(Span, s.items.items, {}, shorter);
+    try std.testing.expectEqual(@as(i96, 2), s.items.items[0].raw());
+    try std.testing.expectEqual(@as(i96, Samples.most + 1), s.items.items[Samples.most - 1].raw());
+}
+
 /// The spread of `xs`, sorted here, as one line in milliseconds.
 pub fn stat(o: *std.Io.Writer, name: []const u8, xs: []Span) !void {
     if (xs.len == 0) return o.print("{s}: none\n", .{name});
