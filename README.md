@@ -54,7 +54,7 @@ The build function returns `!void` for the `try`: on the first run hull's own de
 fetched, and the error asks for them and a second run.
 
 `zig build app` puts `<name>.app` in `zig-out/app` on macOS: hull's runner as `Contents/MacOS/<name>`, the
-program in `Contents/Resources/program`, its `hull.zon` beside, an `.icns` of the icon, ad-hoc signed. For Linux and
+program in `Contents/Resources/program`, its `hull.zon` beside with the fonts it names, an `.icns` of the icon, ad-hoc signed. For Linux and
 Windows it is a folder of the app's name with the runner, `hull.zon` and `program` in it, until each platform's
 installer is made: the target's layout, on whatever system the app is built.
 

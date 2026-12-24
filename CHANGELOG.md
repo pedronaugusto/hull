@@ -96,3 +96,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   without a word. Where there is no codesign the bundle is left unsigned, as before.
 - An app packaged for Linux or Windows starts: its runner looks for the app's files where the bundler puts them, and on
   Windows is named `<name>.exe`. The layout is the target's, where it was that of the system the app is built on.
+- An app that names its own fonts starts once packaged: the bundler takes them from beside `hull.zon`, fallbacks too,
+  and the build fails on one that is missing or not in that folder. The app is packaged again when one changes.

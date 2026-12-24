@@ -76,7 +76,8 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
 pub const App = struct {
     /// The program inside, the app's own executable, unchanged.
     program: *std.Build.Step.Compile,
-    /// The app's `hull.zon`: its name, identifier and version, its window and its terminal.
+    /// The app's `hull.zon`: its name, identifier and version, its window and its terminal. The fonts it names are
+    /// taken from its folder into the app.
     config: std.Build.LazyPath,
     /// A square PNG, 1024 pixels a side, for every size a platform asks.
     icon: ?std.Build.LazyPath = null,
@@ -108,6 +109,8 @@ fn package(b: *std.Build, hull: *std.Build.Dependency, app: App) Packaged {
     bundle.addFileArg2(app.config, .{});
     if (app.icon) |icon| bundle.addFileArg2(icon, .{}) else bundle.addArg("-");
     const dir = bundle.addOutputDirectoryArg2("app", .{});
+    // the fonts hull.zon names, which only the bundler reads of it: the app is packaged again when one changes
+    _ = bundle.addDepFileOutputArg2("fonts.d", .{});
     const install = b.addInstallDirectory(.{ .source_dir = dir, .install_dir = .prefix, .install_subdir = "app" });
     return .{ .step = &install.step, .dir = dir };
 }
@@ -204,6 +207,15 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     }) });
     // `dependency` fetched each of hull's dependencies above, so its runner and bundler are declared.
     checkPackaged(b, bundler, package(b, hull, .{ .program = example, .config = p.path("examples/hello/hull.zon") }), "Hello", target, test_step);
+    // and one that brings its fonts: beside its hull.zon in a folder of their own, and as a fallback
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyFile(p.path("fonts/JetBrainsMono-Bold.ttf"), "faces/Mine Bold.ttf");
+    _ = folder.addCopyFile(p.path("fonts/JetBrainsMono-Regular.ttf"), "Other.ttf");
+    const fonted = folder.add("hull.zon",
+        \\.{ .name = "Fonted", .id = "dev.hull.fonted", .terminal = .{ .font = "faces/Mine Bold.ttf", .font_fallback = .{"Other.ttf"} } }
+        \\
+    );
+    checkPackaged(b, bundler, package(b, hull, .{ .program = example, .config = fonted }), "Fonted", target, test_step);
 }
 
 // The bundle of `name` is whole, and where it can run here its runner writes a frame of it, with no window.

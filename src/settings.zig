@@ -113,7 +113,7 @@ pub const Settings = struct {
 
     /// The player's choices for app `id`, kept in its folder:
     /// ~/Library/Application Support/<id>/hull-settings.json on macOS,
-    /// %APPDATA%\\<id>\\ on Windows, $XDG_CONFIG_HOME/<id>/ (~/.config)
+    /// %APPDATA%\<id>\ on Windows, $XDG_CONFIG_HOME/<id>/ (~/.config)
     /// elsewhere.
     pub fn load(st: *Settings, io: std.Io, env: *const std.process.Environ.Map, id: []const u8) void {
         st.read(io, env, id) catch |err| switch (err) {

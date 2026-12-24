@@ -1,12 +1,14 @@
 //! An app's bundle, made where the app is built:
 //!
-//!     hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir>
+//!     hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir> <deps.d>
 //!     hull-bundle --check <os> <out-dir> <name> [<frame.png>]
 //!
 //! The bundle is the app's, never hull's: its name, identifier and version
 //! come from the app's hull.zon. hull's runner is its executable, renamed to
 //! the app's name so the process, the Dock and the menus say it; the program
-//! rides in Resources/program and hull.zon in Resources. On macOS that is
+//! rides in Resources/program, and hull.zon and the fonts it names in
+//! Resources; `<deps.d>` tells the build of those fonts, which it reads in
+//! hull.zon alone. On macOS that is
 //! `<name>.app`, sealed with an ad-hoc signature; elsewhere a folder of the
 //! app's name with all of it beside the runner, until each platform's
 //! installer is made. `<os>` is the one the app runs on, by Zig's name for
@@ -29,7 +31,7 @@ pub fn main(init: std.process.Init) !void {
         if (args.len == 6) try runs(io, arena, at, args[5]);
         return;
     }
-    if (args.len != 7) return usage();
+    if (args.len != 8) return usage();
     const zon = try Dir.cwd().readFileAllocOptions(io, args[4], arena, .limited(1 << 20), .of(u8), 0);
     const app = switch (try config.parse(arena, arena, zon)) {
         .app => |a| a,
@@ -38,11 +40,11 @@ pub fn main(init: std.process.Init) !void {
             return error.BadConfig;
         },
     };
-    try bundle(io, arena, app, .{ .os = try system(args[1]), .out = args[6], .name = app.name }, .{ .runner = args[2], .program = args[3], .config = args[4], .icon = if (std.mem.eql(u8, args[5], "-")) null else args[5] });
+    try bundle(io, arena, app, .{ .os = try system(args[1]), .out = args[6], .name = app.name }, .{ .runner = args[2], .program = args[3], .config = args[4], .icon = if (std.mem.eql(u8, args[5], "-")) null else args[5], .deps = args[7] });
 }
 
 fn usage() error{Usage} {
-    std.log.err("usage: hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir>  |  --check <os> <out-dir> <name> [<frame.png>]", .{});
+    std.log.err("usage: hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir> <deps.d>  |  --check <os> <out-dir> <name> [<frame.png>]", .{});
     return error.Usage;
 }
 
@@ -75,7 +77,7 @@ const Place = struct {
     }
 };
 
-const Paths = struct { runner: []const u8, program: []const u8, config: []const u8, icon: ?[]const u8 };
+const Paths = struct { runner: []const u8, program: []const u8, config: []const u8, icon: ?[]const u8, deps: []const u8 };
 
 fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, at: Place, p: Paths) !void {
     const root = try at.root(arena);
@@ -86,6 +88,7 @@ fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, at: Place, p: Paths
     try cwd.copyFile(p.runner, cwd, try at.exe(arena), io, .{});
     try cwd.copyFile(p.program, cwd, try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }), io, .{});
     try cwd.copyFile(p.config, cwd, try arena.print("{s}/hull.zon", .{res}), io, .{});
+    try fonts(io, arena, app, p, res);
     if (at.os != .macos) return;
     const icon = if (p.icon) |path| try icns(io, arena, path, try arena.print("{s}/AppIcon.icns", .{res})) else false;
     try cwd.writeFile(io, .{ .sub_path = try arena.print("{s}/Info.plist", .{root}), .data = try plist(arena, app, icon) });
@@ -97,6 +100,45 @@ fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, at: Place, p: Paths
         std.log.err("{s}: not signed: {s}", .{ path, why });
         return error.NotSigned;
     };
+}
+
+// The fonts hull.zon names, from beside it to beside its copy, and told to the build as what the bundle was made from.
+fn fonts(io: Io, arena: std.mem.Allocator, app: config.App, p: Paths, res: []const u8) !void {
+    const cwd = Dir.cwd();
+    const path = std.Io.Dir.path;
+    const from = path.dirname(p.config) orelse ".";
+    const here = try std.process.currentPathAlloc(io, arena);
+    var deps: Io.Writer.Allocating = .init(arena);
+    try deps.writer.writeAll("bundle:");
+    for (try config.fontFiles(arena, app.terminal)) |name| {
+        if (!inside(name)) {
+            std.log.err("{s}: the font \"{s}\" is not beside it: an app carries its fonts in its hull.zon's folder", .{ p.config, name });
+            return error.FontOutside;
+        }
+        const source = try path.join(arena, &.{ from, name });
+        const copy = try path.join(arena, &.{ res, name });
+        try cwd.createDirPath(io, path.dirname(copy).?);
+        cwd.copyFile(source, cwd, copy, io, .{}) catch |err| {
+            std.log.err("{s}: the font \"{s}\" it names: {t}", .{ p.config, name, err });
+            return error.FontNotCopied;
+        };
+        try deps.writer.print(" \"{s}\"", .{try path.resolveAlloc(arena, &.{ here, source })});
+    }
+    try deps.writer.writeAll("\n");
+    try cwd.writeFile(io, .{ .sub_path = p.deps, .data = deps.written() });
+}
+
+// Whether `name` stays in the folder it is named from.
+fn inside(name: []const u8) bool {
+    if (std.Io.Dir.path.isAbsolute(name)) return false;
+    var parts = std.mem.tokenizeAny(u8, name, "/\\");
+    while (parts.next()) |part| if (std.mem.eql(u8, part, "..")) return false;
+    return true;
+}
+
+test "a font is carried from hull.zon's folder, and from nowhere else" {
+    for ([_][]const u8{ "Mine.ttf", "fonts/Mine.ttf" }) |name| try std.testing.expect(inside(name));
+    for ([_][]const u8{ "../Mine.ttf", "fonts/../../Mine.ttf" }) |name| try std.testing.expect(!inside(name));
 }
 
 fn plist(arena: std.mem.Allocator, app: config.App, icon: bool) ![]const u8 {

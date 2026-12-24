@@ -201,6 +201,15 @@ pub fn logRefusals(path: []const u8, refusals: []const Refusal) void {
     for (refusals) |r| std.log.err("{s}:{d}:{d}: {s}", .{ path, r.line, r.column, r.message });
 }
 
+/// The files `t` names beside hull.zon: its faces, and those fallbacks that are not a system's own (absolute). In
+/// `arena`; the names are the app's.
+pub fn fontFiles(arena: std.mem.Allocator, t: Terminal) error{OutOfMemory}![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    for ([_]?[]const u8{ t.font, t.font_bold, t.font_italic, t.font_bold_italic }) |face| if (face) |name| try out.append(arena, name);
+    for (t.font_fallback) |name| if (!std.Io.Dir.path.isAbsolute(name)) try out.append(arena, name);
+    return out.items;
+}
+
 /// The colours an app's terminal starts with: its theme with its overrides.
 pub fn colors(t: Terminal) !theme.Colors {
     var out = (theme.byName(t.theme) orelse return error.UnknownTheme).colors();
