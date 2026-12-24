@@ -107,3 +107,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Windows is named `<name>.exe`. The layout is the target's, where it was that of the system the app is built on.
 - An app that names its own fonts starts once packaged: the bundler takes them from beside `hull.zon`, fallbacks too,
   and the build fails on one that is missing or not in that folder. The app is packaged again when one changes.
+- On Windows AltGr types its characters: `@` on a German layout went to the program as `ESC q`, since Windows says AltGr
+  as the right Alt. The left Alt sends `ESC` and the key, as before, and so does the right one on a layout without
+  AltGr.

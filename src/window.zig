@@ -8,6 +8,7 @@
 //! waits for its text until the next event or the end of the batch. Text
 //! with no key before it is an input method committing.
 const std = @import("std");
+const builtin = @import("builtin");
 const zplatform = @import("zplatform");
 const events = zplatform.events;
 const keyboard = zplatform.keyboard;
@@ -46,12 +47,18 @@ pub const Options = struct {
 const Pending = struct {
     key: vt_mod.Key,
     text: [8]u8 = undefined,
+    /// The modifiers as SDL said them, and the character the key types without Alt.
+    mod: keyboard.Keymod = .{},
+    typed: u32 = 0,
 };
 
 const Win = struct {
     s: *Session,
     app: config.App,
     pending: ?Pending = null,
+    /// Whose keys these are, and what they type: this system's and SDL's, but in a test.
+    os: std.Target.Os.Tag = builtin.target.os.tag,
+    layout: *const fn (keyboard.Scancode, keyboard.Keymod) u32 = character,
     dirty: bool = true,
     key_at: ?Instant = null,
     output_at: ?Instant = null,
@@ -443,19 +450,21 @@ fn flushPending() void {
 fn onKey(e: *const events.KeyboardEvent) void {
     flushPending();
     // the key's own character on the layout, with no modifiers
-    const unshifted = character(e.scancode, .{});
+    const unshifted = win.layout(e.scancode, .{});
+    const shift = e.mod.lshift or e.mod.rshift;
+    const typed = if (shift) win.layout(e.scancode, .{ .lshift = true }) else unshifted;
+    // AltGr and a character of its own: no Alt of the key's, and its text is what it types
+    const alt_gr = keys.altGr(win.os, @backingInt(e.mod), typed, .{ .layout = win.layout(e.scancode, .{ .mode = true, .lshift = shift }) });
     const k: vt_mod.Key = .{
         .action = if (!e.down) .release else if (e.repeat) .repeat else .press,
         .key = keys.key(@backingInt(e.scancode)),
-        .mods = keys.mods(@backingInt(e.mod)),
+        .mods = if (alt_gr) keys.modsUnderAltGr(@backingInt(e.mod)) else keys.mods(@backingInt(e.mod)),
         .unshifted = unshifted,
     };
     if (k.action == .release) return send(k);
-    win.pending = .{ .key = k };
+    win.pending = .{ .key = k, .mod = e.mod, .typed = typed };
     // Option as Alt: the character the key types on the layout as if Option were not held
     // (Ghostty's macos-option-as-alt), so legacy encoding can send ESC x
-    const shift = k.mods & c.GHOSTTY_MODS_SHIFT != 0;
-    const typed = if (shift) character(e.scancode, .{ .lshift = true }) else unshifted;
     if (k.mods & c.GHOSTTY_MODS_ALT != 0 and win.app.terminal.option_as_alt and typed >= 0x20 and typed < 0x7f) {
         const p = &win.pending.?;
         if (typed != unshifted) p.key.consumed |= c.GHOSTTY_MODS_SHIFT;
@@ -474,6 +483,8 @@ fn character(scancode: keyboard.Scancode, mod: keyboard.Keymod) u32 {
 fn onText(text: []const u8) void {
     if (text.len == 0) return;
     if (win.pending) |*p| {
+        // the text says it was AltGr where the layout did not
+        if (keys.altGr(win.os, @backingInt(p.mod), p.typed, .{ .text = text })) p.key.mods = keys.modsUnderAltGr(@backingInt(p.mod));
         // Option as Alt: the key goes as itself with Alt, not as what macOS composed for Option
         if (p.key.mods & c.GHOSTTY_MODS_ALT != 0 and win.app.terminal.option_as_alt) return flushPending();
         // more than a key types: an input method committing, by the key SDL gave before it

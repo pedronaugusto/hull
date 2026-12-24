@@ -79,6 +79,55 @@ pub fn mods(m: u16) c.GhosttyMods {
     return out;
 }
 
+const shift_bits = 0x0003;
+const ctrl_bits = 0x00c0;
+const lalt_bit = 0x0100;
+const ralt_bit = 0x0200;
+
+/// What a key gave with the modifiers held: the character its layout has under AltGr, or the text it typed.
+pub const Gave = union(enum) { layout: u32, text: []const u8 };
+
+/// Whether the Alt in `mod` is AltGr, which chose the character `gave` in place of `typed`, the key's own, and is no
+/// modifier of it. X11 and Wayland have a modifier of its own for AltGr, which never comes here as Alt. Windows has
+/// none: it says the right Alt, at times with Ctrl, and takes Ctrl with the left Alt for the same; and it types text
+/// under Alt for nothing else. On macOS Option is Option.
+pub fn altGr(os: std.Target.Os.Tag, mod: u16, typed: u32, gave: Gave) bool {
+    if (os == .macos) return false;
+    const right = mod & ralt_bit != 0 and mod & lalt_bit == 0;
+    const with_ctrl = os == .windows and mod & ctrl_bits != 0 and mod & (lalt_bit | ralt_bit) != 0;
+    if (!right and !with_ctrl) return false;
+    switch (gave) {
+        .layout => |character| return character != 0 and character != typed,
+        .text => |text| {
+            if (os == .windows) return true;
+            var own: [4]u8 = undefined;
+            const n = std.unicode.utf8Encode(std.math.lossyCast(u21, typed), &own) catch return true;
+            return !std.mem.eql(u8, text, own[0..n]);
+        },
+    }
+}
+
+/// `mod` as libghostty's, without the Alt and the Ctrl that AltGr is.
+pub fn modsUnderAltGr(mod: u16) c.GhosttyMods {
+    return mods(mod & ~@as(u16, ctrl_bits | lalt_bit | ralt_bit));
+}
+
+test "AltGr is told from Alt by the character it chose" {
+    const ralt = ralt_bit;
+    // a German layout: AltGr and q is @, by the layout and by the text; the left Alt and q is Alt and q
+    try std.testing.expect(altGr(.windows, ralt, 'q', .{ .layout = '@' }));
+    try std.testing.expect(altGr(.windows, ralt | 0x0040, 'q', .{ .text = "@" }));
+    try std.testing.expect(altGr(.linux, ralt, 'q', .{ .text = "@" }));
+    try std.testing.expect(!altGr(.windows, lalt_bit, 'q', .{ .layout = '@' }));
+    // an American one: the right Alt is an Alt
+    try std.testing.expect(!altGr(.windows, ralt, 'q', .{ .layout = 0 }));
+    try std.testing.expect(!altGr(.linux, ralt, 'q', .{ .layout = 'q' }));
+    try std.testing.expect(!altGr(.linux, ralt, 'q', .{ .text = "q" }));
+    // macOS's Option, either one
+    for ([_]u16{ lalt_bit, ralt }) |option| try std.testing.expect(!altGr(.macos, option, 'q', .{ .text = "@" }));
+    try std.testing.expectEqual(@as(c.GhosttyMods, c.GHOSTTY_MODS_SHIFT), modsUnderAltGr(ralt | 0x0040 | shift_bits));
+}
+
 test "scancodes and mods" {
     try std.testing.expectEqual(@as(c.GhosttyKey, c.GHOSTTY_KEY_Q), key(20));
     try std.testing.expectEqual(@as(c.GhosttyKey, c.GHOSTTY_KEY_DIGIT_0), key(39));

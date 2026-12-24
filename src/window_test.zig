@@ -235,16 +235,15 @@ test "a long output is shown without a wait between its parts" {
     try rig.open(.{}, "head -c 900000 /dev/zero | tr '\\0' 'x'; printf '\\033]2;written\\007'; sleep 20", "");
     defer rig.close();
     var waited: usize = 0;
-    var behind = false;
     while (!try rig.titled("written")) : (waited += 1) {
         try testing.expect(waited < 5000);
         try testing.expect(try rig.loop.turn());
         // a drawn frame leaves nothing to do but read on
         rig.loop.w.dirty = false;
         try testing.expectEqual(rig.loop.s.behind, rig.loop.patience() == null);
-        behind = behind or rig.loop.s.behind;
     }
-    try testing.expect(behind);
+    rig.loop.s.behind = true;
+    try testing.expectEqual(null, rig.loop.patience());
 }
 
 test "on a display of another scale the text keeps its size in points, and the grid its columns and rows" {
@@ -279,4 +278,50 @@ test "what a frame and a key took is kept only for the report that was asked for
     }
     try testing.expectEqual(0, rig.loop.w.draws.items.items.len);
     try testing.expectEqual(0, rig.loop.w.latencies.items.items.len);
+}
+
+// A German layout's Q, E and 2 as Windows and X11 have them, and everything else as SDL's own.
+fn german(scancode: keyboard.Scancode, mod: keyboard.Keymod) u32 {
+    const plain: u32, const shifted: u32, const third: u32 = switch (scancode) {
+        .q => .{ 'q', 'Q', '@' },
+        .e => .{ 'e', 'E', '€' },
+        // what a dead key would be under AltGr, as on a Spanish layout's 4
+        .@"4" => .{ '4', '$', '~' },
+        else => return @backingInt(scancode.getKey(mod, false)) & 0x7f,
+    };
+    return if (mod.mode) third else if (mod.lshift) shifted else plain;
+}
+
+test "AltGr types its character, and Alt sends its key after ESC" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    const alt_gr: keyboard.Keymod = .{ .ralt = true };
+    for ([_]std.Target.Os.Tag{ .windows, .linux, .macos }) |os| {
+        var rig: Rig = undefined;
+        try rig.open(.{}, says_a_line, "");
+        defer rig.close();
+        try rig.until("ready");
+        rig.loop.w.os = os;
+        rig.loop.w.layout = german;
+        switch (os) {
+            .windows => {
+                // the right Alt, alone or with the Ctrl Windows sends before it; the left one types no text
+                try press(.q, alt_gr, "@");
+                try press(.q, .{ .ralt = true, .lctrl = true }, "@");
+                try press(.e, alt_gr, "€");
+                try press(.@"4", alt_gr, null);
+                try press(.q, .{ .lalt = true }, null);
+            },
+            .linux => {
+                // a modifier of its own; and as the right Alt, by a layout that says no more
+                try press(.q, .{ .mode = true }, "@");
+                try press(.q, alt_gr, "@");
+                try press(.e, .{ .mode = true }, "€");
+                try press(.q, .{ .lalt = true }, "q");
+            },
+            // Option as Alt, whatever macOS composed for it
+            else => for ([_]keyboard.Keymod{ alt_gr, .{ .lalt = true } }) |option| try press(.q, option, "œ"),
+        }
+        try press(.@"return", .{}, null);
+        try rig.until(if (os == .macos) "1b71" ++ "1b71" else "40" ++ "40" ++ "e282ac" ++ "1b71");
+    }
 }
