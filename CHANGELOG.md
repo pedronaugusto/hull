@@ -63,3 +63,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the last of them was.
 - An input method's text of any length reaches the program. More than eight bytes of it, three Japanese characters,
   were dropped, and the program heard the key that committed them.
+- With Option as Alt a key held with Shift types its shifted character: Option-Shift-period is `ESC >`, where only
+  letters followed Shift.

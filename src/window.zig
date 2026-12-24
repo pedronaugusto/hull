@@ -420,9 +420,7 @@ fn flushPending() void {
 fn onKey(e: *const events.KeyboardEvent) void {
     flushPending();
     // the key's own character on the layout, with no modifiers
-    const plain = @backingInt(e.scancode.getKey(.{}, false));
-    const named = keyboard.Keycode.scancode_mask | keyboard.Keycode.extended_mask;
-    const unshifted: u32 = if (plain < 0x110000 and plain & named == 0) plain else 0;
+    const unshifted = character(e.scancode, .{});
     const k: vt_mod.Key = .{
         .action = if (!e.down) .release else if (e.repeat) .repeat else .press,
         .key = keys.key(@backingInt(e.scancode)),
@@ -431,18 +429,23 @@ fn onKey(e: *const events.KeyboardEvent) void {
     };
     if (k.action == .release) return send(k);
     win.pending = .{ .key = k };
-    // Option as Alt: the key's own character, as if Option were not held
+    // Option as Alt: the character the key types on the layout as if Option were not held
     // (Ghostty's macos-option-as-alt), so legacy encoding can send ESC x
-    if (k.mods & c.GHOSTTY_MODS_ALT != 0 and win.app.terminal.option_as_alt and unshifted >= 0x20 and unshifted < 0x7f) {
+    const shift = k.mods & c.GHOSTTY_MODS_SHIFT != 0;
+    const typed = if (shift) character(e.scancode, .{ .lshift = true }) else unshifted;
+    if (k.mods & c.GHOSTTY_MODS_ALT != 0 and win.app.terminal.option_as_alt and typed >= 0x20 and typed < 0x7f) {
         const p = &win.pending.?;
-        var ch: u8 = @intCast(unshifted);
-        if (k.mods & c.GHOSTTY_MODS_SHIFT != 0 and ch >= 'a' and ch <= 'z') {
-            ch -= 32;
-            p.key.consumed |= c.GHOSTTY_MODS_SHIFT;
-        }
-        p.text[0] = ch;
+        if (typed != unshifted) p.key.consumed |= c.GHOSTTY_MODS_SHIFT;
+        p.text[0] = @intCast(typed); // safe: ASCII, by the test above
         p.key.text = p.text[0..1];
     }
+}
+
+// The character a key types on the layout with `mod` held, or 0 for one that types none.
+fn character(scancode: keyboard.Scancode, mod: keyboard.Keymod) u32 {
+    const code = @backingInt(scancode.getKey(mod, false));
+    const named = keyboard.Keycode.scancode_mask | keyboard.Keycode.extended_mask;
+    return if (code < 0x110000 and code & named == 0) code else 0;
 }
 
 fn onText(text: []const u8) void {

@@ -211,3 +211,17 @@ test "an input method's text is typed whole, however long, and the key that comm
     try press(.@"return", .{}, null);
     try rig.until("e697a5e69cac" ++ "e697a5e69cace8aa9e");
 }
+
+test "Option as Alt with Shift types the key's shifted character" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    try rig.open(.{}, says_a_line, "");
+    defer rig.close();
+    try rig.until("ready");
+    const both: keyboard.Keymod = .{ .lalt = true, .lshift = true };
+    try press(.period, both, "˘");
+    try press(.@"5", both, "ﬁ");
+    try press(.a, both, "Å");
+    try press(.@"return", .{}, null);
+    try rig.until("1b3e" ++ "1b25" ++ "1b41");
+}
