@@ -55,8 +55,13 @@ fn bundle(io: Io, arena: std.mem.Allocator, app: config.App, p: Paths) !void {
     const icon = if (p.icon) |path| try icns(io, arena, path, try arena.print("{s}/AppIcon.icns", .{res})) else false;
     try cwd.writeFile(io, .{ .sub_path = try arena.print("{s}/Info.plist", .{root}), .data = try plist(arena, app, icon) });
     // ad-hoc, so Apple silicon runs what was copied and the bundle is sealed; a release signs it properly
-    sign(io, arena, try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }));
-    sign(io, arena, try arena.print("{s}/{s}.app", .{ p.out, app.name }));
+    for ([_][]const u8{
+        try arena.print("{s}/program/{s}", .{ res, std.Io.Dir.path.basename(p.program) }),
+        try arena.print("{s}/{s}.app", .{ p.out, app.name }),
+    }) |path| if (try sign(io, arena, path)) |why| {
+        std.log.err("{s}: not signed: {s}", .{ path, why });
+        return error.NotSigned;
+    };
 }
 
 fn plist(arena: std.mem.Allocator, app: config.App, icon: bool) ![]const u8 {
@@ -129,13 +134,26 @@ fn icns(io: Io, arena: std.mem.Allocator, png_path: []const u8, out: []const u8)
     return true;
 }
 
-// An ad-hoc signature; a machine without codesign leaves the bundle unsigned.
-fn sign(io: Io, arena: std.mem.Allocator, path: []const u8) void {
-    const r = std.process.run(arena, io, .{ .argv = &.{ "codesign", "--force", "--sign", "-", path } }) catch |err| {
-        std.log.info("{s}: left unsigned, codesign {t}", .{ path, err });
-        return;
+// An ad-hoc signature: null, or what codesign refused it for. A machine without codesign leaves the bundle unsigned.
+fn sign(io: Io, arena: std.mem.Allocator, path: []const u8) !?[]const u8 {
+    const r = std.process.run(arena, io, .{ .argv = &.{ "codesign", "--force", "--sign", "-", path } }) catch |err| switch (err) {
+        error.FileNotFound => {
+            std.log.info("{s}: left unsigned, this machine has no codesign", .{path});
+            return null;
+        },
+        else => return err,
     };
-    _ = r;
+    if (r.term.success()) return null;
+    const why = std.mem.trim(u8, r.stderr, " \r\n");
+    return if (why.len > 0) why else "codesign says no more";
+}
+
+test "what codesign refuses is told in its own words" {
+    if (builtin.target.os.tag != .macos) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const why = (try sign(std.testing.io, arena.allocator(), "no/such/bundle.app")).?;
+    try std.testing.expect(std.mem.find(u8, why, "no/such/bundle.app") != null);
 }
 
 // The bundle in `out` is `name`'s: its executable, its program, its hull.zon and, on macOS, its Info.plist.

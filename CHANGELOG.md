@@ -92,3 +92,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the order given. The one asked for was numbered with the others, and its path left empty.
 - On Windows the player's settings are kept, under `%APPDATA%`; and where the environment names no folder to keep them
   in, on any system, hull says so once.
+- An app whose bundle codesign refuses is not made, and the build says why in codesign's words. It was made unsealed
+  without a word. Where there is no codesign the bundle is left unsigned, as before.

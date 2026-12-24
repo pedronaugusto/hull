@@ -190,6 +190,10 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     pure.root_module.addAnonymousImport("ghostty_themes", .{ .root_source_file = themes });
     properties.dependOn(&b.addRunArtifact(pure).step);
 
+    const bundler = hull.artifact("hull-bundle");
+    const bundler_tests = b.addTest(.{ .name = "hull-bundle-tests", .filters = filters, .root_module = bundler.root_module });
+    test_step.dependOn(&b.addRunArtifact(bundler_tests).step);
+
     // an app as a program's build makes one: a program of its own, packaged, and its bundle checked
     const example = b.addExecutable(.{ .name = "hello", .root_module = b.createModule(.{
         .root_source_file = p.path("examples/hello/main.zig"),
@@ -198,7 +202,7 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     }) });
     // `dependency` fetched each of hull's dependencies above, so its runner and bundler are declared.
     const packaged = package(b, hull, .{ .program = example, .config = p.path("examples/hello/hull.zon") });
-    const check = b.addRunArtifact(hull.artifact("hull-bundle"));
+    const check = b.addRunArtifact(bundler);
     check.addArg("--check");
     check.addDirectoryArg2(packaged.dir, .{});
     check.addArg("Hello");
