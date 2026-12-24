@@ -37,9 +37,9 @@ pub const Vt = struct {
     option_as_alt: c.GhosttyOptionAsAlt = c.GHOSTTY_OPTION_AS_ALT_TRUE,
 
     /// `io` is the caller's and outlives the terminal: a picture's decoder asks it for a cancel.
-    pub fn init(v: *Vt, io: *const std.Io, cols: u16, rows: u16, cell_w: u32, cell_h: u32, th: theme_mod.Theme, term_cfg: config.Terminal) !void {
+    pub fn init(v: *Vt, io: *const std.Io, cols: u16, rows: u16, cell_w: u32, cell_h: u32, colors: theme_mod.Colors, term_cfg: config.Terminal) !void {
         installPng(io);
-        v.* = .{ .cols = cols, .rows = rows, .cell_w = cell_w, .cell_h = cell_h, .dark = th.dark, .opacity = term_cfg.background_opacity };
+        v.* = .{ .cols = cols, .rows = rows, .cell_w = cell_w, .cell_h = cell_h, .dark = colors.dark(), .opacity = term_cfg.background_opacity };
         try ok(c.ghostty_terminal_new(null, &v.term, cols, rows));
         errdefer v.deinit();
         const lines: usize = term_cfg.scrollback;
@@ -54,7 +54,7 @@ pub const Vt = struct {
         _ = c.ghostty_terminal_set(v.term, c.GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, @ptrCast(&colorScheme)); // safe: libghostty's out-parameter or option, of the type its header names
         _ = c.ghostty_terminal_set(v.term, c.GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, @ptrCast(&titleChanged)); // safe: libghostty's out-parameter or option, of the type its header names
 
-        v.setColors(th);
+        v.setColors(colors);
 
         var style: c.GhosttyTerminalCursorStyle = switch (term_cfg.cursor_style) {
             .block => c.GHOSTTY_TERMINAL_CURSOR_STYLE_BLOCK,
@@ -86,15 +86,15 @@ pub const Vt = struct {
         v.option_as_alt = if (term_cfg.option_as_alt) c.GHOSTTY_OPTION_AS_ALT_TRUE else c.GHOSTTY_OPTION_AS_ALT_FALSE;
     }
 
-    /// The theme, as the terminal's defaults: what OSC 4/10/11 report and
+    /// `colors` as the terminal's defaults: what OSC 4/10/11 report and
     /// what an OSC 104/110/111 reset returns to.
-    pub fn setColors(v: *Vt, th: theme_mod.Theme) void {
-        v.dark = th.dark;
-        var fg = rgb(th.foreground);
-        var bg = rgb(th.background);
-        var cur = rgb(th.cursor);
+    pub fn setColors(v: *Vt, colors: theme_mod.Colors) void {
+        v.dark = colors.dark();
+        var fg = rgb(colors.foreground);
+        var bg = rgb(colors.background);
+        var cur = rgb(colors.cursor);
         var pal: [256]c.GhosttyColorRgb = undefined;
-        for (th.palette(), 0..) |p, i| pal[i] = rgb(p);
+        for (colors.palette, 0..) |p, i| pal[i] = rgb(p);
         _ = c.ghostty_terminal_set(v.term, c.GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg);
         _ = c.ghostty_terminal_set(v.term, c.GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg);
         _ = c.ghostty_terminal_set(v.term, c.GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cur);
@@ -264,7 +264,7 @@ test "the program's calloc is the platform's, and gives memory that is zero" {
 test "a title is text whatever the program sends: a broken one is not taken, a long one is not cut inside a character" {
     const gpa = std.testing.allocator;
     var v: Vt = undefined;
-    try v.init(&std.testing.io, 80, 24, 8, 16, theme_mod.byName("rose-pine").?.*, .{});
+    try v.init(&std.testing.io, 80, 24, 8, 16, theme_mod.byName("rose-pine").?.colors(), .{});
     defer v.deinit();
     const expect = struct {
         fn title(vt: *Vt, want: []const u8) !void {

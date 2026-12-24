@@ -200,15 +200,15 @@ pub fn logRefusals(path: []const u8, refusals: []const Refusal) void {
 }
 
 /// The colours an app's terminal starts with: its theme with its overrides.
-pub fn colors(t: Terminal) !theme.Theme {
-    var th = (theme.byName(t.theme) orelse return error.UnknownTheme).*;
-    if (t.background) |s| th.background = try rgb(s);
-    if (t.foreground) |s| th.foreground = try rgb(s);
-    if (t.cursor_color) |s| th.cursor = try rgb(s);
+pub fn colors(t: Terminal) !theme.Colors {
+    var out = (theme.byName(t.theme) orelse return error.UnknownTheme).colors();
+    if (t.background) |s| out.background = try rgb(s);
+    if (t.foreground) |s| out.foreground = try rgb(s);
+    if (t.cursor_color) |s| out.cursor = try rgb(s);
     for (t.palette) |p| if (p.index < 16) {
-        th.ansi[p.index] = try rgb(p.color);
+        out.palette[p.index] = try rgb(p.color);
     };
-    return th;
+    return out;
 }
 
 fn rgb(s: []const u8) !theme.Rgb {

@@ -274,7 +274,7 @@ pub const Settings = struct {
             };
             const th = theme.byName(v) orelse return error.UnknownTheme;
             st.theme = th.name;
-            s.setTheme(th.*);
+            s.setColors(st.colors(th));
             return .{ .redraw = true };
         }
         if (std.mem.eql(u8, name, "background_opacity")) {
@@ -309,6 +309,13 @@ pub const Settings = struct {
         return error.UnknownSetting;
     }
 
+    // What `th` is drawn in: the app's own theme with the colours its hull.zon puts over it, any other as it is.
+    fn colors(st: *const Settings, th: *const theme.Theme) theme.Colors {
+        if (!std.mem.eql(u8, th.name, st.defaults.theme)) return th.colors();
+        // the session began with these, so they read
+        return config.colors(st.defaults) catch th.colors();
+    }
+
     /// The window went into or out of full screen, by hull or by the
     /// player: opacity's availability follows, and the program hears.
     pub fn windowFullscreen(st: *Settings, s: *Session, on: bool) void {
@@ -321,7 +328,7 @@ pub const Settings = struct {
 
     /// Applies what was loaded to a session not yet drawn.
     pub fn applyLoaded(st: *Settings, s: *Session) !void {
-        if (!std.mem.eql(u8, st.theme, st.defaults.theme)) if (theme.byName(st.theme)) |th| s.setTheme(th.*);
+        if (!std.mem.eql(u8, st.theme, st.defaults.theme)) if (theme.byName(st.theme)) |th| s.setColors(st.colors(th));
         s.vt.opacity = st.drawnOpacity();
         if (st.font_size != s.app.terminal.font_size) try s.setFontSize(st.font_size);
         if (st.padding != s.app.terminal.padding_x) s.setPadding(st.padding);

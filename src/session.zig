@@ -74,7 +74,7 @@ pub const Session = struct {
     /// `cols`×`rows` cells. The program is not started yet.
     pub fn init(s: *Session, gpa: std.mem.Allocator, io: std.Io, app: config.App, font_bytes: font.Fonts.Bytes, fallback: []const []const u8, scale: f32) !void {
         const t = app.terminal;
-        const th = try config.colors(t);
+        const colors = try config.colors(t);
         s.* = .{
             .gpa = gpa,
             .io = io,
@@ -96,7 +96,7 @@ pub const Session = struct {
         s.w = app.window.cols * cw + 2 * px;
         s.h = app.window.rows * ch + 2 * py;
         s.layout = .{ .pad_x = px, .pad_y = py, .cell_w = cw, .cell_h = ch, .scale = scale };
-        try s.vt.init(&s.io, app.window.cols, app.window.rows, cw, ch, th, t);
+        try s.vt.init(&s.io, app.window.cols, app.window.rows, cw, ch, colors, t);
     }
 
     pub fn deinit(s: *Session) void {
@@ -240,9 +240,9 @@ pub const Session = struct {
 
     /// A theme's colours as the terminal's defaults, and the program told
     /// if it asked to hear of it (mode 2031): it asks OSC 4/10/11 again.
-    pub fn setTheme(s: *Session, th: theme.Theme) void {
-        s.vt.setColors(th);
-        if (s.vt.mode(c.ghostty_mode_new(2031, false))) s.send(if (th.dark) "\x1b[?997;1n" else "\x1b[?997;2n");
+    pub fn setColors(s: *Session, colors: theme.Colors) void {
+        s.vt.setColors(colors);
+        if (s.vt.mode(c.ghostty_mode_new(2031, false))) s.send(if (colors.dark()) "\x1b[?997;1n" else "\x1b[?997;2n");
     }
 
     pub fn send(s: *Session, bytes: []const u8) void {

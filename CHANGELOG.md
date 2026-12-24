@@ -82,3 +82,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A glyph or a picture the graphics device could not take is given to it again with the next frame. It was remembered as
   taken, and stayed missing until the program sent it anew or the text changed its size.
 - Where a program's start fails for want of a thread, the threads already started end before their memory is freed.
+- An app's own colours stay over its theme when the player comes back to it from another, and a program that asks whether
+  the terminal is dark is answered by the background drawn, the app's own included.
