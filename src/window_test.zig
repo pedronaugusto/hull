@@ -242,3 +242,22 @@ test "a long output is shown without a wait between its parts" {
         if (behind) try testing.expect(start.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 400);
     }
 }
+
+test "on a display of another scale the text keeps its size in points, and the grid its columns and rows" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var rig: Rig = undefined;
+    try rig.open(.{ .cols = 60, .rows = 12 }, "sleep 20", "");
+    defer rig.close();
+    const s = &rig.loop.s;
+    try testing.expect(try rig.loop.turn());
+    const cell = .{ s.layout.cell_w, s.layout.cell_h };
+    // as if it had been on a display of two pixels a point until now: SDL's dummy one has one
+    s.scale = 2;
+    try s.setFontSize(s.app.terminal.font_size);
+    try testing.expect(s.vt.cols < 60);
+    rig.loop.w.dirty = true;
+    try testing.expect(try rig.loop.turn());
+    try testing.expectEqual(cell, .{ s.layout.cell_w, s.layout.cell_h });
+    try testing.expectEqual(@as(f32, 1), s.layout.scale);
+    try testing.expectEqual([2]u16{ 60, 12 }, [2]u16{ s.vt.cols, s.vt.rows });
+}

@@ -207,15 +207,29 @@ pub const Session = struct {
 
     /// The faces at a new size: the cell, and so the grid, follow.
     pub fn setFontSize(s: *Session, pt: f32) !void {
+        try s.setFaces(pt, s.scale);
+        s.resize(s.w, s.h);
+    }
+
+    /// The canvas is on a display of `scale` device pixels per point, `w`×`h` of them: everything drawn keeps its
+    /// size in points.
+    pub fn setScale(s: *Session, scale: f32, w: u32, h: u32) !void {
+        try s.setFaces(s.app.terminal.font_size, scale);
+        s.scale = scale;
+        s.layout.scale = scale;
+        s.resize(w, h);
+    }
+
+    // The faces at `pt` points and `scale` pixels to each; as they were where they cannot be made.
+    fn setFaces(s: *Session, pt: f32, scale: f32) !void {
         const t = s.app.terminal;
-        const next = try font.Fonts.init(s.gpa, s.font_bytes, s.fallback, pt * s.scale, t.adjust_cell_width * s.scale, t.adjust_cell_height * s.scale);
+        const next = try font.Fonts.init(s.gpa, s.font_bytes, s.fallback, pt * scale, t.adjust_cell_width * scale, t.adjust_cell_height * scale);
         s.fonts.deinit();
         s.fonts = next;
         s.app.terminal.font_size = pt;
         s.font_epoch += 1;
         s.layout.cell_w = next.cell_w;
         s.layout.cell_h = next.cell_h;
-        s.resize(s.w, s.h);
     }
 
     pub fn setPadding(s: *Session, pt: u16) void {

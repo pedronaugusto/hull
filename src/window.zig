@@ -88,17 +88,22 @@ fn sayWhy() void {
     if (zplatform.lastError().len > 0) log.err("SDL's last message: {s}", .{zplatform.lastError()});
 }
 
-// The window at the grid's size, in points once the display's density is known, and no smaller than the app allows.
+// The window at the grid's size, and no smaller than the app allows.
 fn fit(window: *video.Window, s: *Session, policy: config.Window) zplatform.Error!void {
-    const scale = s.scale;
-    try window.setSize(points(s.w, scale), points(s.h, scale));
-    if (policy.resizable) {
-        const mw = policy.min_cols * s.layout.cell_w + 2 * s.layout.pad_x;
-        const mh = policy.min_rows * s.layout.cell_h + 2 * s.layout.pad_y;
-        try window.setMinimumSize(points(mw, scale), points(mh, scale));
-    }
+    const density = try window.getPixelDensity();
+    try window.setSize(units(s.w, density), units(s.h, density));
+    try least(window, s, policy);
     const size = try window.getSizeInPixels();
     s.resize(@intCast(size.w), @intCast(size.h)); // safe: a window's pixels are never negative
+}
+
+// No smaller than the app allows, where the window may change its size.
+fn least(window: *video.Window, s: *Session, policy: config.Window) zplatform.Error!void {
+    if (!policy.resizable) return;
+    const mw = policy.min_cols * s.layout.cell_w + 2 * s.layout.pad_x;
+    const mh = policy.min_rows * s.layout.cell_h + 2 * s.layout.pad_y;
+    const density = try window.getPixelDensity();
+    try window.setMinimumSize(units(mw, density), units(mh, density));
 }
 
 // Asks for full screen or a window: the change comes as an event, and a refusal leaves the window as it was.
@@ -106,8 +111,9 @@ fn fullscreen(window: *video.Window, on: bool) void {
     window.setFullscreen(on) catch log.warn("full screen not changed: {s}", .{zplatform.lastError()});
 }
 
-fn points(px: u32, scale: f32) c_int {
-    return @intFromFloat(@round(@as(f32, @floatFromInt(px)) / scale)); // safe: a window's size, far inside a c_int
+// `px` device pixels as a window's size is given: in points on macOS and Wayland, in pixels on Windows and X11.
+fn units(px: u32, density: f32) c_int {
+    return @intFromFloat(@round(@as(f32, @floatFromInt(px)) / density)); // safe: a window's size, far inside a c_int
 }
 
 /// One turn of the window after another: its events, the program's output, its size and settings, and a frame
@@ -183,7 +189,7 @@ pub const Loop = struct {
             .wake_event = undefined,
             .w = .{ .s = &l.s, .app = app, .diag = opts.diag },
         };
-        try l.s.init(gpa, opts.io, app, start.bytes, start.fallback, try window.getPixelDensity());
+        try l.s.init(gpa, opts.io, app, start.bytes, start.fallback, try window.getDisplayScale());
         errdefer l.s.deinit();
         try fit(window, &l.s, app.window);
         try window.show();
@@ -299,13 +305,19 @@ pub const Loop = struct {
         return ended;
     }
 
-    // The window's size, the settings channel, full screen and the title.
-    fn state(l: *Loop) zplatform.Error!void {
+    // The window's size and its display's scale, the settings channel, full screen and the title.
+    fn state(l: *Loop) !void {
         const s = &l.s;
         const size = try l.window.getSizeInPixels();
         const w: u32 = @intCast(size.w); // safe: a window's pixels are never negative
         const h: u32 = @intCast(size.h); // safe: as above
-        if (w != s.w or h != s.h) {
+        // a display of another scale, or this one's own known only now that the window is on it
+        const scale = try l.window.getDisplayScale();
+        if (scale != s.scale) {
+            try s.setScale(scale, w, h);
+            try least(l.window, s, l.app.window);
+            l.w.dirty = true;
+        } else if (w != s.w or h != s.h) {
             s.resize(w, h);
             l.w.dirty = true;
         }
