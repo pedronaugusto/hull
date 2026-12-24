@@ -130,6 +130,7 @@ test {
     _ = @import("title.zig");
     _ = @import("font.zig");
     _ = @import("render.zig");
+    _ = @import("render_test.zig");
     _ = @import("cpu.zig");
     _ = @import("gpu_test.zig");
     _ = @import("keys.zig");

@@ -53,3 +53,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A text of `hull.zon` that is not UTF-8, in its own bytes or by an escape such as `\xff`, is refused with its line and
   column, when the app is packaged and when hull reads it, where macOS ended hull for such a name.
 - `headless.parsePresses` gives back what it read when a later key is refused, where the list leaked.
+- A cell is drawn however many marks its character carries. hull had room for sixteen codepoints of one, and
+  libghostty-vt writes all of them.

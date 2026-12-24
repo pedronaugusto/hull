@@ -106,6 +106,8 @@ pub const Renderer = struct {
     /// The faces the atlas holds glyphs of (`Session.font_epoch`).
     epoch: u32 = 0,
     rgba: std.ArrayList(u8) = .empty,
+    /// The codepoints of the cell being drawn.
+    cluster: std.ArrayList(u32) = .empty,
 
     pub fn init(gpa: std.mem.Allocator, backend: Backend) Renderer {
         return .{ .gpa = gpa, .backend = backend };
@@ -115,6 +117,7 @@ pub const Renderer = struct {
         r.glyphs.deinit(r.gpa);
         r.images.deinit(r.gpa);
         r.rgba.deinit(r.gpa);
+        r.cluster.deinit(r.gpa);
     }
 
     /// The faces changed: every glyph is rasterised again.
@@ -248,9 +251,7 @@ pub const Renderer = struct {
                 var color = Color.of(fg);
                 if (style.faint) color.a = 128;
                 const x: i32 = @intCast(lay.pad_x + @as(u32, col) * lay.cell_w);
-                if (n > 0) {
-                    var cps: [16]u32 = undefined;
-                    _ = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &cps);
+                if (r.codepoints(cells, n)) |cps| {
                     const cp: u21 = @intCast(@min(cps[0], 0x10FFFF));
                     const st: font.Style = if (style.bold and style.italic) .bold_italic else if (style.bold) .bold else if (style.italic) .italic else .regular;
                     if (!r.special(cp, x, y, lay, color, stats)) r.glyph(f, cp, st, x, y + f.baseline, color, stats);
@@ -263,6 +264,15 @@ pub const Renderer = struct {
             var clean = false;
             _ = c.ghostty_render_state_row_set(it, c.GHOSTTY_RENDER_STATE_ROW_OPTION_DIRTY, &clean);
         }
+    }
+
+    // The cell's codepoints, its character and the marks on it, `n` as libghostty counts them: it writes every one,
+    // and takes no length. Null when the cell has none, and in want of memory, which costs its text for a frame.
+    fn codepoints(r: *Renderer, cells: c.GhosttyRenderStateRowCells, n: u32) ?[]const u32 {
+        if (n == 0) return null;
+        r.cluster.resize(r.gpa, n) catch return null;
+        if (c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, r.cluster.items.ptr) != c.GHOSTTY_SUCCESS) return null;
+        return r.cluster.items;
     }
 
     // A cursor that is not a block: a bar, an underline or a hollow box.
