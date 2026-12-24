@@ -150,6 +150,11 @@ pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !vo
         parent_held = false;
     }
     errdefer if (p.channel) |*ch| closeChannel(gpa, io, ch);
+    // the tasks already running end before what they use goes: none waits to leave output
+    errdefer {
+        p.output.close(io);
+        p.tasks.cancel(io);
+    }
     try p.tasks.concurrent(io, readOutput, .{p});
     try p.tasks.concurrent(io, writeTyped, .{p});
     if (p.channel) |*ch| {
@@ -441,4 +446,32 @@ test "what is typed reaches the program whole and in order once it reads" {
     var seen: std.ArrayList(u8) = .empty;
     defer seen.deinit(std.testing.allocator);
     try awaitOutput(&p, "xxend", &seen);
+}
+
+test "where a task cannot be started nothing of the program's is left running" {
+    if (is_windows) return error.SkipZigTest;
+    const shakedown = @import("shakedown");
+    const gpa = std.testing.allocator;
+    var env: std.process.Environ.Map = .init(gpa);
+    defer env.deinit();
+    try env.put("PATH", "/usr/bin:/bin");
+    // each task refused in turn, until none is
+    for (1..100) |nth| {
+        const n: u32 = @intCast(nth); // safe: below 100
+        const io = try shakedown.FaultIo.init(gpa, std.testing.io, .{ .plan = &.{
+            .{ .at = .{ .nth = .{ .call = .groupConcurrent, .n = n } }, .fault = .{ .fail = error.ConcurrencyUnavailable } },
+        } });
+        defer io.deinit();
+        var p: Program = undefined;
+        p.tasks = .init;
+        if (p.start(gpa, io.io(), .{ .argv = &.{ "/bin/sh", "-c", "while :; do echo busy; done" }, .environ = &env, .size = .{ .rows = 24, .cols = 80 } })) |_| {
+            p.stop();
+            // its four tasks were refused before it
+            return std.testing.expect(n > 4);
+        } else |err| {
+            try std.testing.expectEqual(error.ConcurrencyUnavailable, err);
+            try std.testing.expectEqual(null, p.tasks.token.load(.acquire));
+        }
+    }
+    return error.NeverStarted;
 }
