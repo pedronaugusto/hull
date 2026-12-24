@@ -5,5 +5,5 @@
 test {
     _ = @import("presses.zig");
     _ = @import("config.zig");
-    _ = @import("pngdec.zig");
+    _ = @import("png.zig");
 }

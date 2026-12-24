@@ -1,18 +1,8 @@
-//! hull: a terminal program of the family in a window of its own.
-//!
-//!     hull [--app DIR] [options] [-- program args...]
-//!
-//!     --app DIR          the app's hull.zon (in an .app: Contents/Resources)
-//!     --opacity N        background opacity while windowed, 80..100
-//!     --theme NAME       a theme hull knows (rose-pine by default)
-//!     --headless OUT     no window: write the frame at --at as a PNG
-//!     --at SECONDS       when the headless frame is taken (default 3)
-//!     --also S,S,...     further headless frames, OUT-1.png, OUT-2.png...
-//!     --keys T:K,...     headless keys at seconds: enter, right, a, ...
-//!     --scale N          headless device pixels per point (default 2)
-//!     --size COLSxROWS   the grid (the app's otherwise)
-//!     --fullscreen       headless: as if full screen (opaque; opacity unavailable)
+//! hull: any terminal program in a window of its own, or headless. Its command line is `cli.zig`'s;
+//! `hull --help` says it.
 const std = @import("std");
+const ensign = @import("ensign");
+const Cli = @import("cli.zig").Cli;
 const config = @import("config.zig");
 const input = @import("input.zig");
 const font = @import("font.zig");
@@ -26,65 +16,20 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
     const arena = init.arena.allocator();
-    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
-    defer args.deinit();
-    _ = args.next();
-
-    var app_dir: ?[]const u8 = null;
-    var out: ?[]const u8 = null;
-    var at: f64 = 3;
-    var also: []const f64 = &.{};
-    var keys: []const headless.Press = &.{};
-    var scale: f32 = 2;
-    var size: ?[2]u16 = null;
-    var theme_name: ?[]const u8 = null;
-    var opacity: ?i64 = null;
-    var fullscreen = false;
-    var program: std.ArrayList([]const u8) = .empty;
-    while (args.next()) |a| {
-        if (std.mem.eql(u8, a, "--")) {
-            while (args.next()) |p| try program.append(arena, try arena.dupe(u8, p));
-            break;
-        } else if (std.mem.eql(u8, a, "--app")) {
-            app_dir = try arena.dupe(u8, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--headless")) {
-            out = try arena.dupe(u8, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--at")) {
-            at = try std.fmt.parseFloat(f64, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--also")) {
-            var list: std.ArrayList(f64) = .empty;
-            var it = std.mem.tokenizeScalar(u8, args.next() orelse return usage(), ',');
-            while (it.next()) |t| try list.append(arena, try std.fmt.parseFloat(f64, t));
-            also = list.items;
-        } else if (std.mem.eql(u8, a, "--keys")) {
-            keys = try headless.parsePresses(arena, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--scale")) {
-            scale = try std.fmt.parseFloat(f32, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--size")) {
-            const v = args.next() orelse return usage();
-            const x = std.mem.findScalar(u8, v, 'x') orelse return usage();
-            size = .{ try std.fmt.parseInt(u16, v[0..x], 10), try std.fmt.parseInt(u16, v[x + 1 ..], 10) };
-        } else if (std.mem.eql(u8, a, "--theme")) {
-            theme_name = try arena.dupe(u8, args.next() orelse return usage());
-        } else if (std.mem.eql(u8, a, "--opacity")) {
-            opacity = try std.fmt.parseInt(i64, args.next() orelse return usage(), 10);
-        } else if (std.mem.eql(u8, a, "--fullscreen")) {
-            fullscreen = true;
-        } else return usage();
-    }
+    const cli = ensign.parseOrExit(Cli, init);
 
     // The app: --app, else the bundle's own, else hull's defaults.
     const exe_dir = try std.process.executableDirPathAlloc(io, arena);
     const bundled = try std.Io.Dir.path.join(arena, &.{ exe_dir, "..", "Resources" });
-    const dir = app_dir orelse if (exists(io, try std.Io.Dir.path.join(arena, &.{ bundled, "hull.zon" }))) bundled else null;
+    const dir = cli.app orelse if (exists(io, try std.Io.Dir.path.join(arena, &.{ bundled, "hull.zon" }))) bundled else null;
     var app: config.App = if (dir) |d| try readApp(gpa, io, arena, d) else .{};
-    if (theme_name) |t| app.terminal.theme = t;
-    if (opacity) |o| app.terminal.background_opacity = config.clampOpacity(o);
-    if (size) |sz| {
-        app.window.cols = sz[0];
-        app.window.rows = sz[1];
+    if (cli.theme) |t| app.terminal.theme = t;
+    if (cli.opacity) |o| app.terminal.background_opacity = config.clampOpacity(o);
+    if (cli.size) |grid| {
+        app.window.cols = grid.cols;
+        app.window.rows = grid.rows;
     }
-    if (program.items.len > 0) app.program = program.items;
+    if (cli.program.len > 0) app.program = cli.program;
     // an app with no program named runs the one its build bundled
     if (app.program.len == 0 and dir != null) if (try bundledProgram(io, arena, bundled)) |p| {
         app.program = try arena.dupe([]const u8, &.{p});
@@ -120,12 +65,13 @@ pub fn main(init: std.process.Init) !void {
         try fallback.append(arena, b);
     }
 
-    if (out) |o| {
+    if (cli.headless) |out| {
+        const presses = try headless.parsePresses(arena, cli.keys);
         var s: Session = undefined;
-        try s.init(gpa, io, app, bytes, fallback.items, scale);
+        try s.init(gpa, io, app, bytes, fallback.items, cli.scale);
         defer s.deinit();
         try s.spawn(argv, init.environ_map, null, null);
-        try headless.run(gpa, io, &s, .{ .out = o, .at = at, .also = also, .presses = keys, .fullscreen = fullscreen });
+        try headless.run(gpa, io, &s, .{ .out = out, .at = cli.at, .also = cli.also, .presses = presses, .fullscreen = cli.fullscreen });
         return;
     }
     try window.run(gpa, app, bytes, fallback.items, argv, init.environ_map, init.environ_map.get("HOME"), .{
@@ -177,11 +123,6 @@ fn exists(io: std.Io, path: []const u8) bool {
     return true;
 }
 
-fn usage() error{Usage} {
-    std.log.err("usage: hull [--app DIR] [--headless OUT.png --at S --keys T:K,...] [-- program args...]", .{});
-    return error.Usage;
-}
-
 test {
     _ = @import("theme.zig");
     _ = @import("config.zig");
@@ -193,7 +134,8 @@ test {
     _ = @import("keys.zig");
     _ = @import("presses.zig");
     _ = @import("key.zig");
-    _ = @import("pngdec.zig");
+    _ = @import("png.zig");
+    _ = @import("cli.zig");
     _ = @import("settings.zig");
     _ = @import("Program.zig");
     _ = @import("headless.zig");

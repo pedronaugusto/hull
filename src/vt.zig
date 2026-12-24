@@ -35,8 +35,9 @@ pub const Vt = struct {
     title_changed: bool = false,
     option_as_alt: c.GhosttyOptionAsAlt = c.GHOSTTY_OPTION_AS_ALT_TRUE,
 
-    pub fn init(v: *Vt, cols: u16, rows: u16, cell_w: u32, cell_h: u32, th: theme_mod.Theme, term_cfg: config.Terminal) !void {
-        installPng();
+    /// `io` is the caller's and outlives the terminal: a picture's decoder asks it for a cancel.
+    pub fn init(v: *Vt, io: *const std.Io, cols: u16, rows: u16, cell_w: u32, cell_h: u32, th: theme_mod.Theme, term_cfg: config.Terminal) !void {
+        installPng(io);
         v.* = .{ .cols = cols, .rows = rows, .cell_w = cell_w, .cell_h = cell_h, .dark = th.dark, .opacity = term_cfg.background_opacity };
         try ok(c.ghostty_terminal_new(null, &v.term, cols, rows));
         errdefer v.deinit();
@@ -183,24 +184,21 @@ pub const Vt = struct {
 /// One key as the platform saw it, for `Vt.encodeKey`.
 pub const Key = @import("key.zig").Key;
 
-var png_installed = false;
-
-/// PNG pictures (`f=100`): libghostty-vt built as a C library has no
-/// decoder and takes the embedder's, process-wide.
-fn installPng() void {
-    if (png_installed) return;
-    png_installed = true;
+/// PNG pictures (`f=100`): libghostty-vt built as a C library has no decoder and takes the embedder's, one for the
+/// process, as hull has one terminal: the last one made is whose `io` it asks.
+fn installPng(io: *const std.Io) void {
+    _ = c.ghostty_sys_set(c.GHOSTTY_SYS_OPT_USERDATA, io);
     _ = c.ghostty_sys_set(c.GHOSTTY_SYS_OPT_DECODE_PNG, @ptrCast(&decodePng)); // safe: libghostty's out-parameter or option, of the type its header names
 }
 
-fn decodePng(_: ?*anyopaque, allocator: [*c]const c.GhosttyAllocator, data: [*c]const u8, len: usize, out: [*c]c.GhosttySysImage) callconv(.c) bool {
-    const gpa = std.heap.c_allocator;
-    const img = @import("pngdec.zig").decode(gpa, .init(data[0..len])) catch return false;
-    defer gpa.free(img.rgba);
-    const buf = c.ghostty_alloc(allocator, img.rgba.len);
+fn decodePng(ud: ?*anyopaque, allocator: [*c]const c.GhosttyAllocator, data: [*c]const u8, len: usize, out: [*c]c.GhosttySysImage) callconv(.c) bool {
+    const io: *const std.Io = @ptrCast(@alignCast(ud.?)); // safe: the userdata installPng set, the terminal's own Io
+    var img = @import("png.zig").read(std.heap.c_allocator, io.*, .init(data[0..len])) catch return false;
+    defer img.deinit();
+    const buf = c.ghostty_alloc(allocator, img.pixels.len);
     if (buf == null) return false;
-    @memcpy(buf[0..img.rgba.len], img.rgba);
-    out.* = .{ .width = img.w, .height = img.h, .data = buf, .data_len = img.rgba.len };
+    @memcpy(buf[0..img.pixels.len], img.pixels);
+    out.* = .{ .width = img.width.raw(), .height = img.height.raw(), .data = buf, .data_len = img.pixels.len };
     return true;
 }
 

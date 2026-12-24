@@ -2,20 +2,10 @@
 //! buffer, for a frame without a display (a test, a PNG). It blends as the
 //! window's backend does, premultiplied over, so the two agree.
 const std = @import("std");
+const Canvas = @import("canvas.zig").Canvas;
 const render = @import("render.zig");
 const Rect = render.Rect;
 const Color = render.Color;
-
-/// Premultiplied pixels, one 0xAARRGGBB word each (BGRA bytes).
-pub const Canvas = struct {
-    px: []u32 = &.{},
-    w: u32 = 0,
-    h: u32 = 0,
-
-    fn row(cv: Canvas, y: u32) []u32 {
-        return cv.px[y * cv.w ..][0..cv.w];
-    }
-};
 
 const Img = struct { w: u32, h: u32, px: []u32 };
 

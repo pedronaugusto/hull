@@ -16,6 +16,13 @@ The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. 
 `hull-protocol` alone (`.runner = false`), and asking for the runner there stops the build with that reason; CI
 runs the protocol's tests on FreeBSD's kernel and on riscv64 Linux's.
 
+## Install
+
+Requires Zig 0.17.1, and Xcode or its command line tools for a macOS target. Fetch with `zig fetch --save
+git+https://github.com/pedronaugusto/hull`, then package the program from its own build with `addApp`, below. hull's
+window, its terminal and its type are lazy dependencies, fetched by the first build that makes an app and by none that
+only speaks `hull-protocol` (`.runner = false`).
+
 ## Scope
 
 hull runs one program per window and draws its terminal; it adds no tabs or splits of its own, reads nothing from
@@ -53,26 +60,27 @@ the same layout in a folder of the app's name, until each platform's installer i
 ## Running it
 
 ```sh
-bay test                                    # the gate: format, lint, fuzz targets, units, an example app packaged
 zig build                                   # the runner (zig-out/bin/hull) and the bundler
 ./zig-out/bin/hull --app DIR                # an app's hull.zon in DIR, unpackaged
 ./zig-out/bin/hull -- /bin/zsh              # any program, hull's defaults
 ./zig-out/bin/hull --app DIR --headless out.png --at 6.5 --keys 1.5:enter,3.5:enter   # a frame, no display
+./zig-out/bin/hull --help                   # every option
 HULL_SNAP=/tmp/f.png@3 ./zig-out/bin/hull --app DIR    # the window's own frame, read back
 HULL_DIAG=1 ./zig-out/bin/hull --app DIR    # memory every two seconds, and the frame and key times at the end
 ```
 
 ## Layout
 
-- `src/vt.zig`: libghostty-vt through its C API, from Ghostty's zig-0.17 branch, as the family takes it until the
-  port merges: the effects that answer the program, the theme as defaults, PNG pictures decoded by `pngdec.zig`
-  (the program's bytes, untrusted and bounded).
+- `src/vt.zig`: libghostty-vt through its C API, from Ghostty's zig-0.17 branch until its port to Zig 0.17
+  merges: the effects that answer the program, the theme as defaults, PNG pictures decoded by
+  aperture through `png.zig` (the program's bytes, untrusted and bounded).
 - `src/render.zig`: a frame as draws against a narrow backend (glyph atlas, images, rects, quads, present);
   `gpu.zig` is that backend on SDL3's renderer (Metal on macOS, Direct3D on Windows, Vulkan on Linux), `cpu.zig`
   the same on the CPU, for PNGs.
 - `src/Program.zig`: the program on conduit's pseudo-terminal, its process tree ended with it, its output and
   channel read on tasks of their own.
 - `src/window.zig`: SDL3's window and its events, through zplatform; `keys.zig` its keys as libghostty's.
+- `src/cli.zig`: the runner's command line, declared for ensign.
 - `src/font.zig`: ztypeset faces, the cell, glyph rasters.
 - `src/settings.zig` and `protocol/hull_protocol.zig`: hull's settings and the channel a program sees them on.
 - `tools/bundle.zig`: the bundler `addApp` runs; `examples/hello`: an app as a program's build makes one.
@@ -117,6 +125,31 @@ the app's build. hull's settings: `theme`, `background_opacity` (unavailable in 
 `padding`, `fullscreen`. Chosen values are kept in `~/Library/Application Support/<id>/hull-settings.json`.
 A theme change also reaches the program the standard way: new OSC 4/10/11 defaults and, under mode 2031,
 `CSI ? 997 ; 1|2 n`.
+
+## Testing
+
+`bay test` is the gate: format, lint, the units, and an example app (`examples/hello`) packaged through `addApp` and
+its bundle checked. The units run a real program on a terminal of its own, with the settings channel both ways. The
+window's backend draws a screen of text, styles, colours and pictures on SDL's software renderer, with no window, and
+draws it again the same after a reset of the graphics device. Any `hull.zon`, picture, keys script or protocol line is
+read or refused, as shakedown properties, which the fuzz job runs under Zig's fuzzer. No test opens a window on a
+screen.
+
+## Built with
+
+- [Zig](https://ziglang.org) 0.17.1 and its standard library.
+- [libghostty-vt](https://github.com/ghostty-org/ghostty), the terminal, and Ghostty's themes.
+- [zplatform](https://github.com/pedronaugusto/zplatform), SDL3 built from source: the window, its
+  events and its renderer.
+- [ztypeset](https://github.com/pedronaugusto/ztypeset): the type.
+- [conduit](https://github.com/pedronaugusto/conduit): the program on its pseudo-terminal.
+- [aperture](https://github.com/pedronaugusto/aperture): PNG both ways.
+- [ensign](https://github.com/pedronaugusto/ensign): the command line.
+- [strand](https://github.com/pedronaugusto/strand): the settings channel's JSON.
+- [aegis](https://github.com/pedronaugusto/aegis): untrusted input, checked sizes, durations.
+- [bay](https://github.com/pedronaugusto/bay) runs hull's development;
+  [preflight](https://github.com/pedronaugusto/preflight) and
+  [shakedown](https://github.com/pedronaugusto/shakedown) are dev dependencies an app built with hull never sees.
 
 ## Licence
 

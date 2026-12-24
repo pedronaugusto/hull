@@ -9,7 +9,7 @@ const seconds = @import("session.zig").seconds;
 const presses = @import("presses.zig");
 const render = @import("render.zig");
 const Cpu = @import("cpu.zig").Cpu;
-const Canvas = @import("cpu.zig").Canvas;
+const Canvas = @import("canvas.zig").Canvas;
 const png = @import("png.zig");
 const Settings = @import("settings.zig").Settings;
 

@@ -13,9 +13,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The app's `hull.zon`: its name, identifier and version, its window (size, policy, opacity, padding) and its terminal (font, theme). A file hull cannot read is refused with each refusal's line and column (`config.parse` returns `Parsed`).
 - The `hull-protocol` module, std and strand alone, through which a program inside hull reads and changes its settings while it runs. A program that only speaks it asks for hull with `.runner = false` and fetches nothing of the window's.
 - The runner, `hull`, in a window or headless (`--headless out.png`), with a keys script for the headless run (`headless.parsePresses`).
-
-### Platforms
-
 - The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is `hull-protocol` alone, and asking for the runner there stops the build naming why.
 - A macOS target builds on a Mac, for either architecture and however it is named (`-Dtarget=aarch64-macos` on an Apple silicon Mac), with Apple's SDK as `xcrun` finds it.
 
@@ -29,6 +26,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pins aegis 0.5.2, strand 0.16.2, conduit 0.11.3, whose `Channel.open` takes the `std.Io`, and ztypeset 0.3.1;
   development on preflight 0.23.4 and shakedown 0.8.3, and the workflow generated for its ci, release and nightly
   tiers. Its Debug suite runs on Linux for every push and on macOS and Windows nightly (`nightly_suites`).
+- PNG goes through [aperture](https://github.com/pedronaugusto/aperture) 0.1.2, reading and writing, in place of hull's
+  own. A picture whose checksums are wrong, or that breaks PNG's rules, is refused where it was drawn as far as it went;
+  a 16-bit sample is taken to the nearest 8-bit one, where its low byte was dropped. A picture is still at most 8192
+  pixels a side and 2^25 in all.
+- The command line is read by [ensign](https://github.com/pedronaugusto/ensign) 0.4.2: `--help` and `--version`, a
+  mistake named with the usage and exit status 2, `--name=value` beside `--name value`, and `--size` refused where it is
+  no grid. A program may be given without `--` when it has no options of its own.
 - hull's lazy dependencies are asked for together, so a first build fetches them in one round and is configured
   again once for them, where the themes were fetched in a round of their own.
 - hull's own Debug suite builds libghostty-vt and hull's build tools in Debug (the `parts` option). An app's hull

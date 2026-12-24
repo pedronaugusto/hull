@@ -84,7 +84,7 @@ pub const Session = struct {
         s.w = app.window.cols * cw + 2 * px;
         s.h = app.window.rows * ch + 2 * py;
         s.layout = .{ .pad_x = px, .pad_y = py, .cell_w = cw, .cell_h = ch, .scale = scale };
-        try s.vt.init(app.window.cols, app.window.rows, cw, ch, th, t);
+        try s.vt.init(&s.io, app.window.cols, app.window.rows, cw, ch, th, t);
     }
 
     pub fn deinit(s: *Session) void {

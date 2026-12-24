@@ -13,12 +13,12 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
   machine.
 - **The bundle is the app's.** The window, the Dock, the menus and the process carry the app's name and icon.
 - **No app is named in hull.** An app's `hull.zon` and icon live in its own repository, and its build packages it
-  through `addApp`. *Protects:* a general package, as the family's are.
+  through `addApp`. *Protects:* a general package: any terminal program can be the app.
 
 ## The layers
 
 1. **base**: aegis. Every byte the program sends is untrusted; pictures are bounded in size and in what their data
-   may inflate to; integer sizes are checked. Built for pictures (`pngdec.zig`).
+   may inflate to; integer sizes are checked. Built for pictures (`png.zig`, on aperture).
 2. **terminal**: libghostty-vt through its C API, from Ghostty's zig-0.17 branch until its port merges. hull
    supplies what the C library leaves to its embedder: PNG decoding, the answers to the program's queries, the
    theme as the terminal's defaults. Built.
@@ -28,7 +28,7 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
      the frame is over, and the next change draws again: macOS may have no drawable to give for a moment. After a
      reset of the graphics device every texture is made again and uploaded as it is next drawn. Built.
    - `cpu.zig` is the same on the CPU, for headless frames and tests. Built.
-   - A console backend on the family's own rendering framework is a later addition behind the same interface.
+   - A console backend, on a rendering framework that reaches consoles, is a later addition behind the same interface.
 4. **program**: conduit's pseudo-terminal and child (`Program.zig`): a session of its own on POSIX, a pseudoconsole
    in passthrough on Windows, and everything it starts ended with it. Its output and its channel are read on
    `std.Io` tasks into queues the loop takes from, and wake it. Built.

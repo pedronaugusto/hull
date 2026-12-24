@@ -37,6 +37,8 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
         .ztypeset = b.dependencyLazy("ztypeset", .{ .target = target, .optimize = optimize }),
         .aegis = b.dependencyLazy("aegis", .{ .target = target, .optimize = optimize }),
         .conduit = b.dependencyLazy("conduit", .{ .target = target, .optimize = optimize }),
+        .aperture = b.dependencyLazy("aperture", .{ .target = target, .optimize = optimize }),
+        .ensign = b.dependencyLazy("ensign", .{ .target = target, .optimize = optimize }),
     };
     const themes = themesTable(b, try asked.themes, parts);
     const deps: RunnerDeps = .{
@@ -45,6 +47,8 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
         .ztypeset = try asked.ztypeset,
         .aegis = try asked.aegis,
         .conduit = try asked.conduit,
+        .aperture = try asked.aperture,
+        .ensign = try asked.ensign,
     };
     const runner = b.addExecutable(.{ .name = "hull", .root_module = runnerModule(b, target, optimize, protocol, strand, themes, deps) });
     b.installArtifact(runner);
@@ -160,6 +164,8 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
         .ztypeset = p.dependency("ztypeset", .{ .target = target, .optimize = optimize }),
         .aegis = p.dependency("aegis", .{ .target = target, .optimize = optimize }),
         .conduit = p.dependency("conduit", .{ .target = target, .optimize = optimize }),
+        .aperture = p.dependency("aperture", .{ .target = target, .optimize = optimize }),
+        .ensign = p.dependency("ensign", .{ .target = target, .optimize = optimize }),
     };
     const units = b.addTest(.{ .name = "hull-tests", .filters = filters, .root_module = runnerModule(p, target, optimize, protocol, strand, themes, deps) });
     // The properties of hull.zon: shakedown, in the development graph alone.
@@ -177,6 +183,7 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
         .imports = &.{
             .{ .name = "vt", .module = vtHeader(p, deps.ghostty, target, optimize) },
             .{ .name = "aegis", .module = deps.aegis.module("aegis") },
+            .{ .name = "aperture", .module = deps.aperture.module("aperture") },
             .{ .name = "shakedown", .module = shakedown },
         },
     }) });
@@ -211,13 +218,15 @@ fn themesTable(b: *std.Build, folder: *std.Build.Dependency, parts: Parts) std.B
 }
 
 // The runner's dependencies, each lazy: libghostty-vt from Ghostty's Zig 0.17 tree, zplatform's SDL3 for the
-// window, ztypeset for the type, conduit for the program.
+// window, ztypeset for the type, conduit for the program, aperture for pictures, ensign for the command line.
 const RunnerDeps = struct {
     ghostty: *std.Build.Dependency,
     zplatform: *std.Build.Dependency,
     ztypeset: *std.Build.Dependency,
     aegis: *std.Build.Dependency,
     conduit: *std.Build.Dependency,
+    aperture: *std.Build.Dependency,
+    ensign: *std.Build.Dependency,
 };
 
 /// The mode of what hull builds beside itself, whatever mode hull is asked for: an app built in Debug still has a
@@ -271,6 +280,8 @@ fn runnerModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
             .{ .name = "ztypeset", .module = zt.module("ztypeset") },
             .{ .name = "aegis", .module = aegis.module("aegis") },
             .{ .name = "conduit", .module = conduit.module("conduit") },
+            .{ .name = "aperture", .module = deps.aperture.module("aperture") },
+            .{ .name = "ensign", .module = deps.ensign.module("ensign") },
         },
     });
     const terminal = ghostty.artifact("ghostty-vt-static");
