@@ -16,10 +16,10 @@
             .url = "git+https://github.com/pedronaugusto/strand?ref=v0.16.2#9d79523260da3c3ceac2eb670c17651ef39d316e",
             .hash = "strand-0.16.2-8LNWVgnXJwCVOB1XcowXouHSNxRlq8E1YbWf2ge4nXaS",
         },
-        // shaping and rasterising: the family's
+        // shaping and rasterising: the family's, at the commit past v0.3.0 whose library links as one object
         .ztypeset = .{
-            .url = "git+https://github.com/pedronaugusto/ztypeset?ref=v0.3.0#7a5255a8c9e1bf5d3dbe1ae0ac49582cd71b2284",
-            .hash = "ztypeset-0.3.0-6GHizmwQHQEHJiScVi07vNhTQ7xDpJxvo3rhJ8GhRZS7",
+            .url = "git+https://github.com/pedronaugusto/ztypeset#55c4a5b933a939eaef6a77fd1e2492e1731e7680",
+            .hash = "ztypeset-0.3.0-6GHizm0THQHgv2Ilw9nzL7Q9KJqn0ugJOd8unK7do4i7",
             .lazy = true,
         },
         // the window, its events and its renderer: SDL3, built from source
