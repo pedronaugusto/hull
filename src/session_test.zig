@@ -81,3 +81,19 @@ test "a program that writes without a pause leaves the window its turn" {
     try testing.expect(turns > 1);
     try testing.expect(s.output_bytes > 0);
 }
+
+test "the program's end is its own, whatever it leaves running on the terminal" {
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+    var s: Session = undefined;
+    try start(&s, "trap '' HUP; sleep 8 & printf 'last words\\033]2;said\\007'; exit 0", "");
+    defer s.deinit();
+    const from = clock();
+    while (!s.pump()) {
+        try testing.expect(since(from) < 4000);
+        try io.sleep(Millis.toIoDuration(.literal("5ms")), .awake);
+    }
+    // what it wrote before it ended is in the terminal
+    const title = try s.vt.title(gpa);
+    defer gpa.free(title);
+    try testing.expectEqualStrings("said", title);
+}

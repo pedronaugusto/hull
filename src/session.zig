@@ -40,6 +40,9 @@ const foreign_prefixes = [_][]const u8{ "KITTY_", "GHOSTTY_", "ITERM_", "WEZTERM
 const reading: Span = .literal("8ms");
 /// How much of the output the terminal takes between looks at the clock.
 const piece = 16 * 1024;
+/// How long after the program's own end what it wrote may still come, where something it left running holds its
+/// terminal open.
+const last_words: Span = .literal("100ms");
 
 pub const Session = struct {
     gpa: std.mem.Allocator,
@@ -56,6 +59,8 @@ pub const Session = struct {
     ended: bool = false,
     /// Whether the last `pump` stopped at its time with more to read.
     behind: bool = false,
+    /// When the program was first seen to have ended with its terminal still open.
+    gone_at: ?Instant = null,
     /// Device pixels per point.
     scale: f32,
     layout: render.Layout,
@@ -158,7 +163,10 @@ pub const Session = struct {
                 s.ended = true;
                 return true;
             };
-            if (n == 0) return false;
+            if (n == 0) {
+                s.ended = s.gone(start);
+                return s.ended;
+            }
             s.output_bytes += n;
             s.vt.feed(buf[0..n]);
             if (start.saturatingDurationTo(now(s.io)).compare(reading) != .lt) {
@@ -166,6 +174,17 @@ pub const Session = struct {
                 return false;
             }
         }
+    }
+
+    // Whether the program itself has ended, and long enough ago for its last output to have come. Linux keeps a
+    // terminal open while anything the program started still holds it.
+    fn gone(s: *Session, at: Instant) bool {
+        if (s.program.status() == null) return false;
+        const since = s.gone_at orelse {
+            s.gone_at = at;
+            return false;
+        };
+        return since.saturatingDurationTo(at).compare(last_words) != .lt;
     }
 
     /// The canvas is now `w`×`h` device pixels: the grid that fits, the

@@ -70,3 +70,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   terminal stopped the window, and one that asked and did not read stopped for good with it.
 - A program that writes without a pause no longer keeps the window from its turn: its output is read for 8 ms at a time,
   with keys, resizes, the close button and a frame between.
+- With `quit_with_program` the window closes when the program ends, also where something it started still holds its
+  terminal open, as Linux allows.
