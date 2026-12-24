@@ -24,8 +24,8 @@
         },
         // the window, its events and its renderer: SDL3, built from source
         .zplatform = .{
-            .url = "git+https://github.com/pedronaugusto/zplatform?ref=v0.1.0#d401cdd4a99ec8be7b1b5aca1c3737a65ccb8116",
-            .hash = "zplatform-0.1.0-DkcOWWcdLwCPqEFPY1cCiKaCJXt8kEX3K50tkZ6Tu6ID",
+            .url = "git+https://github.com/pedronaugusto/zplatform?ref=v0.2.0#201e8e53fe08fd640f3e7440ad476807ad615c14",
+            .hash = "zplatform-0.2.0-DkcOWT52MQCdBR02no9tkf-7wJhVh7yAp_AR0SeIX9H5",
             .lazy = true,
         },
         // libghostty-vt: Ghostty's zig-0.17 branch, until its port to Zig 0.17 merges

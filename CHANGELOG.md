@@ -18,7 +18,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- The window is on [zplatform](https://github.com/pedronaugusto/zplatform) 0.1.0, SDL 3.4.22 built from source, in
+- The window is on [zplatform](https://github.com/pedronaugusto/zplatform) 0.2.0, SDL 3.4.22 built from source, in
   place of castholm's SDL 3.4.18 called through its translated header. What SDL refuses is an error with SDL's
   message: a window, a renderer or text input that cannot start ends hull with it, where some were passed over; a
   frame not drawn whole is logged, once a run of them; a lost graphics device ends the window.
