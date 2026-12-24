@@ -16,10 +16,10 @@
             .url = "git+https://github.com/pedronaugusto/strand?ref=v0.16.2#9d79523260da3c3ceac2eb670c17651ef39d316e",
             .hash = "strand-0.16.2-8LNWVgnXJwCVOB1XcowXouHSNxRlq8E1YbWf2ge4nXaS",
         },
-        // shaping and rasterising: the family's, at the commit past v0.3.0 whose library links as one object
+        // shaping and rasterising: HarfBuzz and FreeType
         .ztypeset = .{
-            .url = "git+https://github.com/pedronaugusto/ztypeset#55c4a5b933a939eaef6a77fd1e2492e1731e7680",
-            .hash = "ztypeset-0.3.0-6GHizm0THQHgv2Ilw9nzL7Q9KJqn0ugJOd8unK7do4i7",
+            .url = "git+https://github.com/pedronaugusto/ztypeset?ref=v0.3.1#dba78030998df23623f0f498eec545edc609c540",
+            .hash = "ztypeset-0.3.1-6GHizmgTHQEbe7_nAWYVibVRhbKvvvxVOQGYAcvOP-Ro",
             .lazy = true,
         },
         // the window, its events and its renderer: SDL3, built from source
