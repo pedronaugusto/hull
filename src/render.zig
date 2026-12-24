@@ -93,6 +93,19 @@ const Pass = struct {
 const Slot = struct { x: u16, y: u16, w: u16, h: u16, left: i16, top: i16, missing: bool = false };
 const Image = struct { seen: u64, generation: u64 };
 
+/// What a slot of the atlas holds: a character in a style, or a glyph of a face that shaping named.
+const Drawn = union(enum) {
+    character: struct { cp: u21, style: font.Style },
+    glyph: struct { face: u8, id: u32 },
+
+    fn key(d: Drawn) u64 {
+        return switch (d) {
+            .character => |ch| (@as(u64, @backingInt(ch.style)) << 32) | ch.cp,
+            .glyph => |g| (1 << 63) | (@as(u64, g.face) << 32) | g.id,
+        };
+    }
+};
+
 /// The frame's walker and what it keeps between frames: the atlas's
 /// packing and glyphs, and which images the backend holds.
 pub const Renderer = struct {
@@ -260,7 +273,10 @@ pub const Renderer = struct {
                 if (r.codepoints(cells, n)) |cps| {
                     const cp: u21 = @intCast(@min(cps[0], 0x10FFFF));
                     const st: font.Style = if (style.bold and style.italic) .bold_italic else if (style.bold) .bold else if (style.italic) .italic else .regular;
-                    if (!r.special(cp, x, y, lay, color, stats)) r.glyph(f, cp, st, x, y + f.baseline, color, stats);
+                    if (!r.special(cp, x, y, lay, color, stats)) {
+                        // marks no face has with their character are left out, and the character is drawn
+                        if (cps.len == 1 or !r.marked(f, cps, st, x, y + f.baseline, color, stats)) r.glyph(f, cp, st, x, y + f.baseline, color, stats);
+                    }
                 }
                 const t = f.underline_thick;
                 if (style.underline != 0) r.rect(.{ .x = x, .y = y + f.underline_pos, .w = lay.cell_w, .h = t }, color, stats);
@@ -330,7 +346,22 @@ pub const Renderer = struct {
     }
 
     fn glyph(r: *Renderer, f: *font.Fonts, cp: u21, st: font.Style, x: i32, baseline: i32, color: Color, stats: *Stats) void {
-        const s = r.slot(f, cp, st, stats) orelse return;
+        r.place(r.slot(f, .{ .character = .{ .cp = cp, .style = st } }, stats) orelse return, x, baseline, color, stats);
+    }
+
+    // A character with the marks on it; false when no face has them all.
+    fn marked(r: *Renderer, f: *font.Fonts, cps: []const u32, st: font.Style, x: i32, baseline: i32, color: Color, stats: *Stats) bool {
+        const shaped = f.shape(cps, st) orelse return false;
+        var pen: f32 = 0;
+        for (shaped.glyphs) |g| {
+            if (r.slot(f, .{ .glyph = .{ .face = shaped.face, .id = g.glyph_id } }, stats)) |s|
+                r.place(s, x + toPixel(pen + g.x_offset), baseline - toPixel(g.y_offset), color, stats);
+            pen += g.x_advance;
+        }
+        return true;
+    }
+
+    fn place(r: *Renderer, s: Slot, x: i32, baseline: i32, color: Color, stats: *Stats) void {
         if (s.missing or s.w == 0) return;
         const src: Rect = .{ .x = s.x, .y = s.y, .w = s.w, .h = s.h };
         const dst: Rect = .{ .x = x + s.left, .y = baseline - s.top, .w = s.w, .h = s.h };
@@ -340,10 +371,14 @@ pub const Renderer = struct {
 
     /// The glyph's place in the atlas, rasterised and uploaded the first
     /// time; a full atlas starts over.
-    fn slot(r: *Renderer, f: *font.Fonts, cp: u21, st: font.Style, stats: *Stats) ?Slot {
-        const key = (@as(u64, @backingInt(st)) << 32) | cp;
+    fn slot(r: *Renderer, f: *font.Fonts, what: Drawn, stats: *Stats) ?Slot {
+        const key = what.key();
         if (r.glyphs.get(key)) |s| return s;
-        const bm = f.raster(cp, st) orelse {
+        const raster = switch (what) {
+            .character => |ch| f.raster(ch.cp, ch.style),
+            .glyph => |g| f.rasterIn(g.face, g.id),
+        };
+        const bm = raster orelse {
             // a missing glyph not remembered is only looked for again
             r.glyphs.put(r.gpa, key, .{ .x = 0, .y = 0, .w = 0, .h = 0, .left = 0, .top = 0, .missing = true }) catch return null;
             return null;
@@ -494,6 +529,11 @@ pub const Renderer = struct {
         return true;
     }
 };
+
+// A distance shaping gives, to the pixel. A font's own numbers can be any size: past a cell's they are out of sight.
+fn toPixel(at: f32) i32 {
+    return @intFromFloat(@round(std.math.clamp(at, -4096, 4096))); // safe: clamped
+}
 
 fn span(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
     return .{ .x = x0, .y = y0, .w = @intCast(@max(0, x1 - x0)), .h = @intCast(@max(0, y1 - y0)) };

@@ -162,3 +162,38 @@ test "every colour of the palette is the app's to set" {
     _ = rig.draw("\x1b[38;5;200m\u{2588}\x1b[38;5;255m\u{2588}");
     try testing.expectEqual([2]u32{ 0xff0a0b0c, 0xff010203 }, [2]u32{ middle(&rig, 0), middle(&rig, 1) });
 }
+
+test "a character's marks are drawn on it, as its composed form is" {
+    var rig: Rig = undefined;
+    try rig.init();
+    defer rig.deinit();
+    const cell = struct {
+        // what one cell holds when `text` is alone in it
+        fn of(g: *Rig, text: []const u8) ![]u32 {
+            _ = g.draw("\x1b[?2027h\x1b[2J\x1b[H");
+            _ = g.draw(text);
+            const lay = g.s.layout;
+            const out = try gpa.alloc(u32, lay.cell_w * lay.cell_h);
+            for (0..lay.cell_h) |y| @memcpy(out[y * lay.cell_w ..][0..lay.cell_w], g.cpu.canvas.row(@intCast(lay.pad_y + y))[lay.pad_x..][0..lay.cell_w]);
+            return out;
+        }
+    }.of;
+    const plain = try cell(&rig, "e");
+    defer gpa.free(plain);
+    const composed = try cell(&rig, "\u{e9}");
+    defer gpa.free(composed);
+    const marked = try cell(&rig, "e\u{301}");
+    defer gpa.free(marked);
+    try testing.expect(!std.mem.eql(u32, plain, marked));
+    try testing.expectEqualSlices(u32, composed, marked);
+    // one with no composed form: the character, and something above it
+    const dotted = try cell(&rig, "x\u{307}");
+    defer gpa.free(dotted);
+    const x = try cell(&rig, "x");
+    defer gpa.free(x);
+    try testing.expect(!std.mem.eql(u32, x, dotted));
+    // a mark no face has leaves the character
+    const lone = try cell(&rig, "x\u{1d167}");
+    defer gpa.free(lone);
+    try testing.expectEqualSlices(u32, x, lone);
+}

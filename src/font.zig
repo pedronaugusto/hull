@@ -23,6 +23,7 @@ pub const Fonts = struct {
     lib: zt.Library,
     font: [4]zt.Font,
     face: [4]zt.Face,
+    shaper: zt.Shaper,
     /// Faces for what the four lack, in order.
     fallback: [8]zt.Font = undefined,
     fallback_face: [8]zt.Face = undefined,
@@ -45,7 +46,9 @@ pub const Fonts = struct {
     pub fn init(gpa: std.mem.Allocator, bytes: Bytes, fallback: []const []const u8, px: f32, adjust_w: f32, adjust_h: f32) !Fonts {
         const lib = try zt.Library.init();
         errdefer lib.deinit();
-        var f: Fonts = .{ .gpa = gpa, .lib = lib, .font = undefined, .face = undefined, .cell_w = 0, .cell_h = 0, .baseline = 0, .underline_pos = 0, .underline_thick = 1 };
+        const shaper = try zt.Shaper.init();
+        errdefer shaper.deinit();
+        var f: Fonts = .{ .gpa = gpa, .lib = lib, .shaper = shaper, .font = undefined, .face = undefined, .cell_w = 0, .cell_h = 0, .baseline = 0, .underline_pos = 0, .underline_thick = 1 };
         for (0..4) |i| {
             f.font[i] = try lib.createFont(bytes[i], 0);
             f.face[i] = try f.font[i].face(0, px);
@@ -89,6 +92,7 @@ pub const Fonts = struct {
             f.face[i].deinit();
             f.font[i].deinit();
         }
+        f.shaper.deinit();
         f.lib.deinit();
     }
 
@@ -110,6 +114,34 @@ pub const Fonts = struct {
             }
         };
         if (gid == 0) return null;
+        return f.rasterGlyph(face, gid);
+    }
+
+    /// A character and the marks on it as one face draws them together: which face, for `rasterIn`, and its glyphs
+    /// where they go, good until the next. The first face that has all of them, the styled one before the others;
+    /// null when none has.
+    pub fn shape(f: *Fonts, cps: []const u32, style: Style) ?struct { face: u8, glyphs: []const zt.Glyph } {
+        const first: u8 = @backingInt(style);
+        for ([_]u8{ first, 0 }) |i| if (f.covers(f.font[i], cps)) return .{ .face = i, .glyphs = f.shapeIn(f.face[i], cps) orelse return null };
+        for (0..f.fallbacks) |j| if (f.covers(f.fallback[j], cps))
+            return .{ .face = @intCast(f.face.len + j), .glyphs = f.shapeIn(f.fallback_face[j], cps) orelse return null }; // safe: twelve faces
+        return null;
+    }
+
+    fn covers(_: *const Fonts, face: zt.Font, cps: []const u32) bool {
+        return (face.coveredPrefix(cps) catch return false) == cps.len;
+    }
+
+    fn shapeIn(f: *Fonts, face: zt.Face, cps: []const u32) ?[]const zt.Glyph {
+        return f.shaper.shape(face, cps, .{}) catch null;
+    }
+
+    /// Glyph `gid` of the face `shape` named.
+    pub fn rasterIn(f: *Fonts, face: u8, gid: u32) ?Bitmap {
+        return f.rasterGlyph(if (face < f.face.len) f.face[face] else f.fallback_face[face - f.face.len], gid);
+    }
+
+    fn rasterGlyph(f: *Fonts, face: zt.Face, gid: u32) ?Bitmap {
         const bm = face.renderGlyph(gid, .a8, .light, 0, 0) catch return null;
         f.scratch.resize(f.gpa, bm.width * bm.height) catch return null;
         const px = f.scratch.items;

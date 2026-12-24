@@ -86,3 +86,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the terminal is dark is answered by the background drawn, the app's own included.
 - `cursor_blink`, `bold_is_bright` and the palette's entries 16 to 255 do what they say: hull.zon took them and nothing
   came of them. A program that asks for a blinking cursor has one too.
+- The marks on a character are drawn: decomposed text, as many file names are, lost its accents, and a vowel sign its
+  vowel. The character and its marks are shaped together, in the first face that has them all.
