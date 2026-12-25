@@ -13,8 +13,8 @@
         },
         // the protocol's lines, typed JSON
         .strand = .{
-            .url = "git+https://github.com/pedronaugusto/strand?ref=v0.16.2#9d79523260da3c3ceac2eb670c17651ef39d316e",
-            .hash = "strand-0.16.2-8LNWVgnXJwCVOB1XcowXouHSNxRlq8E1YbWf2ge4nXaS",
+            .url = "git+https://github.com/pedronaugusto/strand?ref=v0.17.1#fec752f7784f11a1539620f97bd9dde8a4bf320b",
+            .hash = "strand-0.17.1-8LNWVrW5KQCIgfac8CNY8L8EH4Q2o0WsF4OXhkSIO4Wp",
         },
         // shaping and rasterising: HarfBuzz and FreeType
         .ztypeset = .{
@@ -24,8 +24,8 @@
         },
         // the window, its events and its renderer: SDL3, built from source
         .zplatform = .{
-            .url = "git+https://github.com/pedronaugusto/zplatform?ref=v0.2.1#64b4eda0bc816fcb9b7565edb3a2483c409ca63c",
-            .hash = "zplatform-0.2.1-DkcOWQd4MQC_htkvPee7IiRDIW-Z5BWKvl4mQAcIoMKm",
+            .url = "git+https://github.com/pedronaugusto/zplatform?ref=v0.3.0#43b3c3afb20898bf23bbccb490cec3ee61939807",
+            .hash = "zplatform-0.3.0-DkcOWU1aMgA-pQgujcvMUDRMOeYXGYLwrR4jfBLaYn18",
             .lazy = true,
         },
         // libghostty-vt: Ghostty's zig-0.17 branch, until its port to Zig 0.17 merges
@@ -42,8 +42,8 @@
         },
         // the program's pseudo-terminal and process tree, POSIX and Windows: the line visor builds on
         .conduit = .{
-            .url = "git+https://github.com/pedronaugusto/conduit?ref=v0.11.3#397cad3c0d8f8893a60efb51f7e00273598ef500",
-            .hash = "conduit-0.11.3-4rIA78s1GACVnw64zY5GRegjmBpUGZaoZlUQ0sGSevPq",
+            .url = "git+https://github.com/pedronaugusto/conduit?ref=v0.12.0#89ceebda83d025e5fbf951975123fb1c6e4117e6",
+            .hash = "conduit-0.12.0-4rIA71-7GACmh3pgUcOZBl4EP6muudVAwZ_W7Bk22h_2",
             .lazy = true,
         },
         // pictures: a program's PNGs read, a frame written as one
@@ -60,14 +60,15 @@
         },
     },
     .dev_dependencies = .{
-        .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.4#fab52ded5b301c2ab7829016385258daff15eb6c",
-            .hash = "preflight-0.23.4-LX1Zwv2KOgD_F-3J7rLX6pUd5NWjbg3SOqq-hYRjzS2S",
-        },
-
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.3#6f72708d7d75a810dc9b33bd6d8ebba476647ab9",
-            .hash = "shakedown-0.8.3-BR8U4zqoIADizT7FXO9_DKEk-XIkExhQkcpBoZRGcwCO",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.9.0#ed18b4b88aa3ab307802498d474d9537e0cb7138",
+            .hash = "shakedown-0.9.0-BR8U48_kIgAEUIgIUgU3FaCq_J7wn4_1wequfcaKYVaB",
+        },
+    },
+    .tools = .{
+        .preflight = .{
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.24.1#1f2cb52261adf74a8c02c32b41ce00439a30de64",
+            .hash = "preflight-0.24.1-LX1ZwnuCQQAThk03S_-JkbJpYlGVKdveXucm9UJO-PNe",
         },
     },
 }

@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Pins conduit 0.12.0, strand 0.17.1 and zplatform 0.3.0.
+
+### Fixed
+
+- On Linux the window opens on Wayland with libxkbcommon from 1.0 on, as in Ubuntu 24.04 and Debian 13: SDL there took X11, or no video
+  driver, for want of a function of 1.10.
+
 ## [0.1.0] - 2026-12-24
 
 The first release.
