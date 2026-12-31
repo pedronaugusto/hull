@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A character in quotes in `hull.zon` that is not UTF-8 is refused at its line and column, as a text that is not.
+
 ## [0.1.1] - 2026-12-25
 
 ### Changed

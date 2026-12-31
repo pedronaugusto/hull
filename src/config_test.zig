@@ -80,10 +80,10 @@ test "any bytes read to an app or to refusals, each at a place in the input" {
             for (1..n) |_| _ = lines.next() orelse return null;
             return lines.next();
         }
-    }.one, .{ .cases = 3000, .seed = 0x2012 });
+    }.one, .{ .cases = 3000, .seed = 0x2012, .regressions = &.{"3:0:0:3:26:de:26"} });
 }
 
-test "a text that is not UTF-8 is refused where it is written, whichever field it is and however it is spelled" {
+test "a text or a character that is not UTF-8 is refused where it is written, whichever field it is and however it is spelled" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const a = state.allocator();
@@ -93,6 +93,9 @@ test "a text that is not UTF-8 is refused where it is written, whichever field i
         .{ .source = ".{\n    .name = \"é\",\n    .program = .{ \"ok\", \"cut\\xe4\\xb8\" },\n}", .line = 3, .column = 25 },
         .{ .source = ".{ .name =\n    \\\\cut\xc3\n}", .line = 2, .column = 5 },
         .{ .source = ".{ .terminal = .{ .theme = \"\\xff\" } }", .line = 1, .column = 28 },
+        .{ .source = "'\xdf'", .line = 1, .column = 1 },
+        .{ .source = ".{ .window = .{\n    .cols = '\xe4\xb8' } }", .line = 2, .column = 13 },
+        .{ .source = ".{ .window = .{ .cols = '\xf0\x9f\x98' } }", .line = 1, .column = 25 },
     };
     for (cases) |case| {
         const refusals = (try config.parse(testing.allocator, a, case.source)).refused;

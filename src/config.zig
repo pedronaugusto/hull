@@ -124,6 +124,10 @@ pub const Parsed = union(enum) {
 /// Parses hull.zon, saying what it refuses rather than logging it: the caller decides who hears. Strings and
 /// refusals live in `arena`.
 pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8) error{OutOfMemory}!Parsed {
+    // Before std's parse, which takes a character in quotes to be whole.
+    var refused: std.ArrayList(Refusal) = .empty;
+    try refuseBytes(arena, source, &refused);
+    if (refused.items.len > 0) return .{ .refused = refused.items };
     var diag: std.zon.parse.Diagnostics = undefined;
     var app_ = std.zon.parse.fromSlice(App, .{ .gpa = gpa, .arena = arena, .source = source, .diagnostics = &diag }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -134,9 +138,6 @@ pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const
         },
     };
     app_.terminal.background_opacity = clampOpacity(app_.terminal.background_opacity);
-    var refused: std.ArrayList(Refusal) = .empty;
-    try refuseBytes(arena, source, &refused);
-    if (refused.items.len > 0) return .{ .refused = refused.items };
     for ([_][]const []const u8{ &.{app_.terminal.theme}, app_.terminal.featured_themes }) |names| for (names) |n| if (theme.byName(n) == null) {
         const at = try written(arena, source, n);
         try refused.append(arena, .{ .line = at.line, .column = at.column, .message = try arena.print("no theme is named '{s}': Ghostty's names, lower case, words joined by '-'", .{n}) });
@@ -166,8 +167,8 @@ fn written(arena: std.mem.Allocator, source: [:0]const u8, value: []const u8) er
     return place(source, start);
 }
 
-// Refuses every text in `source` that is not UTF-8, in its own bytes or in the ones an escape makes: ZON takes
-// both. A name goes to the platform as text, which takes neither.
+// Refuses every text and character in `source` that is not UTF-8, in its own bytes or in the ones an escape makes:
+// ZON takes both. A name goes to the platform as text, which takes neither.
 fn refuseBytes(arena: std.mem.Allocator, source: [:0]const u8, refused: *std.ArrayList(Refusal)) error{OutOfMemory}!void {
     var tokens: std.zig.Tokenizer = .init(source);
     while (true) {
@@ -175,7 +176,7 @@ fn refuseBytes(arena: std.mem.Allocator, source: [:0]const u8, refused: *std.Arr
         const spelled = source[token.loc.start..token.loc.end];
         const text = switch (token.tag) {
             .eof => return,
-            .multiline_string_literal_line => spelled,
+            .multiline_string_literal_line, .char_literal => spelled,
             .string_literal => std.zig.string_literal.parseAlloc(arena, spelled) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.InvalidLiteral => continue,
