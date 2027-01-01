@@ -181,4 +181,5 @@ test {
     _ = @import("headless.zig");
     _ = @import("diag.zig");
     _ = @import("window_test.zig");
+    _ = @import("properties.zig");
 }

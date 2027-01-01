@@ -109,3 +109,14 @@ test "a text or a character that is not UTF-8 is refused where it is written, wh
         try testing.expectEqualStrings("é", (try config.parse(testing.allocator, a, source)).app.name);
     }
 }
+
+test "a setting hull does not have is refused at its line, tabs and new windows among them" {
+    for ([_][]const u8{ "tabs", "new_windows" }) |name| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const a = state.allocator();
+        const source = try a.printSentinel(".{{\n  .name = \"Example\",\n  .window = .{{\n    .{s} = false,\n  }},\n}}\n", .{name}, 0);
+        const refused = (try config.parse(testing.allocator, a, source)).refused;
+        try testing.expectEqual(4, refused[0].line);
+    }
+}

@@ -1,4 +1,7 @@
 {
+  "policy": "family",
+  "site": {"description": "A terminal program as a desktop app: its own window, its own look, one bundle", "category": "platform", "license": "MIT AND OFL-1.1"},
+  "test_dependencies": ["shakedown"],
   "shipped": {
     "protocol": "hull-protocol, the module a program inside hull imports to see hull's settings.",
     "fonts": "The runner's own face, JetBrains Mono, for an app that names none.",

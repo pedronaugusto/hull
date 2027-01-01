@@ -9,21 +9,32 @@
 //! as its label, and its background, foreground, cursor and sixteen colours.
 //! Rosé Pine comes first, hull's own, then the rest by name.
 const std = @import("std");
+const ensign = @import("ensign");
 
 const Io = std.Io;
 const Dir = Io.Dir;
 
 const first = [_][]const u8{ "Rose Pine", "Rose Pine Moon", "Rose Pine Dawn" };
 
+const Cli = struct {
+    themes: []const u8,
+    out: []const u8,
+
+    pub const spec: ensign.Spec(@This()) = .{
+        .name = "hull-themes",
+        .about = "Write Ghostty's themes as the Zig table hull is built with",
+        .options = .{
+            .themes = .{ .positional = true, .hint = .directory, .help = "The folder of theme files Ghostty ships" },
+            .out = .{ .positional = true, .hint = .file, .help = "The Zig file to write" },
+        },
+    };
+};
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const io = init.io;
-    const args = try init.minimal.args.toSlice(arena);
-    if (args.len != 3) {
-        std.log.err("usage: hull-themes <themes-dir> <out.zig>", .{});
-        return error.Usage;
-    }
-    var dir = try Dir.cwd().openDir(io, args[1], .{ .iterate = true });
+    const cli = ensign.parseOrExit(Cli, init);
+    var dir = try Dir.cwd().openDir(io, cli.themes, .{ .iterate = true });
     defer dir.close(io);
     var names: std.ArrayList([]const u8) = .empty;
     var it = dir.iterate();
@@ -49,7 +60,7 @@ pub fn main(init: std.process.Init) !void {
         try w.writeAll(" } },\n");
     }
     try w.writeAll("};\n");
-    try Dir.cwd().writeFile(io, .{ .sub_path = args[2], .data = out.written() });
+    try Dir.cwd().writeFile(io, .{ .sub_path = cli.out, .data = out.written() });
 }
 
 // Rosé Pine first, in its order; the rest by name, case aside.
@@ -131,6 +142,15 @@ fn fail(why: *[]const u8, what: []const u8) error{BadTheme} {
 fn refuse(label: []const u8, what: []const u8) error{BadTheme} {
     std.log.err("theme '{s}' {s}", .{ label, what });
     return error.BadTheme;
+}
+
+test "the themes' folder and the file to write are both asked for" {
+    const gpa = std.testing.allocator;
+    const cli = (try ensign.parse(Cli, gpa, &.{ "themes", "out.zig" }, .{})).parsed;
+    defer ensign.free(Cli, gpa, &cli);
+    try std.testing.expectEqualStrings("themes", cli.themes);
+    try std.testing.expectEqualStrings("out.zig", cli.out);
+    try std.testing.expectError(error.MissingArgument, ensign.parse(Cli, gpa, &.{"themes"}, .{}));
 }
 
 test "a theme's name is its label, as hull says it" {

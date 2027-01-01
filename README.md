@@ -8,9 +8,11 @@ hull packages a terminal program as a desktop app. The program runs on a pseudo-
 - Settings a program can read and change while it runs, over `hull-protocol`.
 - A bundle made from the app's own build with `addApp`.
 
-Status: **0.1.2**. CI runs its tests in Debug on Linux on every push, and on macOS and Windows every night, as
-SDL3, HarfBuzz and libghostty-vt take longer to compile there than a push's job has; its release and nightly tiers add
-ReleaseSafe and ReleaseFast, and arm64 Linux and Windows. Its window is developed on macOS.
+Status: **0.1.2**. CI runs its tests in Debug on Linux on every push. Before a release they run in ReleaseSafe on
+Linux, macOS and Windows, and in ReleaseFast on Linux. Once a week they run in Debug on macOS, Windows and arm64
+Linux too, and on arm64 Windows in ReleaseSafe; SDL3, HarfBuzz and libghostty-vt take longer to compile there than a
+push's job has. The tests whose program is a shell script do not run on Windows; the example app, packaged, does. The
+window is developed on macOS.
 
 The runner builds where SDL3 does: x86_64 and aarch64 Linux, macOS and Windows. For any other target hull is
 `hull-protocol` alone (`.runner = false`), and asking for the runner there stops the build with that reason; CI
@@ -18,14 +20,14 @@ runs the protocol's tests on FreeBSD's kernel and on riscv64 Linux's.
 
 ## Install
 
-Requires Zig 0.17.1, and Xcode or its command line tools for a macOS target. Fetch with `zig fetch --save
-git+https://github.com/pedronaugusto/hull`, then package the program from its own build with `addApp`, below. hull's
-window, its terminal and its type are lazy dependencies, fetched by the first build that makes an app and by none that
-only speaks `hull-protocol` (`.runner = false`).
+Requires Zig 0.17.1, and Xcode or its command line tools for a macOS target. Fetch with
+`zig fetch --save "git+https://github.com/pedronaugusto/hull#v0.1.2"`, then package the program from its own build
+with `addApp`, below. hull's window, its terminal and its type are lazy dependencies, fetched by the first build that makes an app
+and by none that only speaks `hull-protocol` (`.runner = false`).
 
 ## Scope
 
-hull runs one program per window and draws its terminal; it adds no tabs or splits of its own, reads nothing from
+hull runs one program in one window and draws its terminal; it adds no tabs or splits of its own, reads nothing from
 the user's terminal configuration, and has no font discovery: an app names its fonts. Installers for each
 platform are not made yet; `addApp` makes a macOS bundle, and a folder that runs as it is elsewhere.
 
@@ -84,7 +86,9 @@ HULL_DIAG=1 ./zig-out/bin/hull --app DIR    # memory every two seconds, and the 
 - `src/cli.zig`: the runner's command line, declared for ensign.
 - `src/font.zig`: ztypeset faces, the cell, glyph rasters.
 - `src/settings.zig` and `protocol/hull_protocol.zig`: hull's settings and the channel a program sees them on.
-- `tools/bundle.zig`: the bundler `addApp` runs; `examples/hello`: an app as a program's build makes one.
+- `tools/bundle.zig`: the bundler `addApp` runs.
+- `tools/themes.zig`: Ghostty's themes as hull's table.
+- `examples/hello`: an app as a program's build makes one.
 
 ## An app's hull.zon
 
@@ -94,7 +98,6 @@ The app sets everything; nothing is read from the user's terminal configuration.
 |---|---|
 | `name`, `id`, `version` | (the bundle: CFBundleName/DisplayName/Executable, identifier, version) |
 | `window.cols`, `.rows`, `.min_cols`, `.min_rows`, `.resizable` | `window-width`, `window-height`, resizing |
-| `window.tabs`, `.new_windows` (both off) | tabs and `⌘N`; one program per window |
 | `window.program_title` (off) | `title`: a title the program sets is ignored; the window says the app's name |
 | `window.quit_with_program`, `.close_key` | `confirm-close-surface`, `quit-after-last-window-closed` |
 | `terminal.font`, `font_bold`, `font_italic`, `font_bold_italic`, `font_size` | `font-family*`, `font-size` |
@@ -111,10 +114,10 @@ The app sets everything; nothing is read from the user's terminal configuration.
 
 ## What a program sees
 
-`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=hull`, `HULL=<version>`, `HULL_APP=<id>`, and
-`HULL_SOCKET`: the channel to hull's settings, conduit's, opened with `conduit.tty.Channel.inherited`. Its presence
-is how a program knows it runs in hull. Other terminals' variables (TMUX, KITTY_*, GHOSTTY_*, ITERM_*, ...) are
-removed. XTVERSION answers `hull <version>`.
+`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=hull` and its `TERM_PROGRAM_VERSION`, `HULL=<version>`,
+`HULL_APP=<id>`, `HULL_THEME=<the theme's name>` as the program starts, and `HULL_SOCKET`: the channel to hull's
+settings, conduit's, opened with `conduit.Channel.inherited`. Its presence is how a program knows it runs in hull.
+Other terminals' variables (TMUX, KITTY_*, GHOSTTY_*, ITERM_*, ...) are removed. XTVERSION answers `hull <version>`.
 
 hull-protocol frames JSON lines: `hello` (every setting: its kind, range or values, a toggle's two words, its
 default and value, hull's words, `available` and `reason`), `set`, `changed` (any change, whoever made it,
@@ -148,7 +151,7 @@ window on a screen.
 - [ztypeset](https://github.com/pedronaugusto/ztypeset): the type.
 - [conduit](https://github.com/pedronaugusto/conduit): the program on its pseudo-terminal.
 - [aperture](https://github.com/pedronaugusto/aperture): PNG both ways.
-- [ensign](https://github.com/pedronaugusto/ensign): the command line.
+- [ensign](https://github.com/pedronaugusto/ensign): the command lines, the runner's and the build tools'.
 - [strand](https://github.com/pedronaugusto/strand): the settings channel's JSON.
 - [aegis](https://github.com/pedronaugusto/aegis): untrusted input, checked sizes, durations.
 - [bay](https://github.com/pedronaugusto/bay) runs hull's development;

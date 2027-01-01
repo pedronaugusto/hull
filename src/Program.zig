@@ -29,7 +29,7 @@ pub const max_typed = 1 << 20;
 /// to the keyboard.
 pub const max_answers = max_typed / 2;
 /// How long a program has to end once its terminal hangs up, before it is killed.
-const grace: conduit.Duration = .literal("500ms");
+const grace: aegis.units.Duration(.millisecond, u32) = .literal("500ms");
 /// How long a test waits before looking again.
 const poll: aegis.units.Duration(.millisecond, u32) = .literal("5ms");
 /// A count of bytes.
@@ -185,9 +185,9 @@ fn end(p: *Program) ?conduit.Term {
     if (p.child.tryWait(io) catch null) |t| return t;
     if (!is_windows) {
         p.child.kill(io, .hangup) catch |err| log.debug("hangup not sent ({t}): the child is gone, which the wait below says", .{err});
-        if (p.child.waitTimeout(io, conduit.Deadline.within(grace.toIoDuration())) catch null) |t| return t;
+        if (p.child.waitTimeout(io, .{ .duration = .{ .raw = grace.toIoDuration(), .clock = .awake } }) catch null) |t| return t;
     }
-    return p.child.killWait(io, grace) catch null;
+    return p.child.killWait(io, grace.toIoDuration()) catch null;
 }
 
 /// What the program has written since the last take, into `buf`: how much, or null once it has ended and all it

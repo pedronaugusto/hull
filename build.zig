@@ -40,8 +40,10 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
         .conduit = b.dependencyLazy("conduit", .{ .target = target, .optimize = optimize }),
         .aperture = b.dependencyLazy("aperture", .{ .target = target, .optimize = optimize }),
         .ensign = b.dependencyLazy("ensign", .{ .target = target, .optimize = optimize }),
+        .tools_ensign = b.dependencyLazy("ensign", toolsArgs(b, parts)),
     };
-    const themes = themesTable(b, try asked.themes, parts);
+    const tools_ensign = (try asked.tools_ensign).module("ensign");
+    const themes = themesTable(b, try asked.themes, tools_ensign, parts);
     const deps: RunnerDeps = .{
         .ghostty = try asked.ghostty,
         .zplatform = try asked.zplatform,
@@ -63,12 +65,15 @@ pub fn build(b: *std.Build) error{LazyDependencyNeeded}!void {
         .root_source_file = b.path("tools/bundle.zig"),
         .target = host,
         .optimize = parts.tools(),
-        .imports = &.{.{ .name = "config", .module = b.createModule(.{
-            .root_source_file = b.path("src/config.zig"),
-            .target = host,
-            .optimize = parts.tools(),
-            .imports = &.{.{ .name = "ghostty_themes", .module = b.createModule(.{ .root_source_file = themes, .target = host, .optimize = parts.tools() }) }},
-        }) }},
+        .imports = &.{
+            .{ .name = "config", .module = b.createModule(.{
+                .root_source_file = b.path("src/config.zig"),
+                .target = host,
+                .optimize = parts.tools(),
+                .imports = &.{.{ .name = "ghostty_themes", .module = b.createModule(.{ .root_source_file = themes, .target = host, .optimize = parts.tools() }) }},
+            }) },
+            .{ .name = "ensign", .module = tools_ensign },
+        },
     }) });
     b.installArtifact(bundler);
 }
@@ -104,11 +109,15 @@ pub fn addApp(b: *std.Build, hull: *std.Build.Dependency, app: App) error{LazyDe
 fn package(b: *std.Build, hull: *std.Build.Dependency, app: App) Packaged {
     const runner = hull.artifact("hull");
     const bundle = b.addRunArtifact(hull.artifact("hull-bundle"));
+    bundle.addArg("make");
+    if (app.icon) |icon| {
+        bundle.addArg("--icon");
+        bundle.addFileArg2(icon, .{});
+    }
     bundle.addArg(@tagName(runner.rootModuleTarget().os.tag));
     bundle.addArtifactArg2(runner, .{});
     bundle.addArtifactArg2(app.program, .{});
     bundle.addFileArg2(app.config, .{});
-    if (app.icon) |icon| bundle.addFileArg2(icon, .{}) else bundle.addArg("-");
     const dir = bundle.addOutputDirectoryArg2("app", .{});
     // the fonts hull.zon names, which only the bundler reads of it: the app is packaged again when one changes
     _ = bundle.addDepFileOutputArg2("fonts.d", .{});
@@ -133,7 +142,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     const strand = p.dependency("strand", .{ .target = target, .optimize = optimize }).module("strand");
     const protocol = hull.module("hull-protocol");
     const shakedown = b.dependency("shakedown", .{ .target = target, .optimize = optimize }).module("shakedown");
-    const table_tests = b.addTest(.{ .name = "hull-themes-tests", .filters = filters, .root_module = b.createModule(.{ .root_source_file = p.path("tools/themes.zig"), .target = target, .optimize = optimize }) });
+    const table_tests = b.addTest(.{ .name = "hull-themes-tests", .filters = filters, .root_module = b.createModule(.{ .root_source_file = p.path("tools/themes.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "ensign", .module = p.dependency("ensign", .{ .target = target, .optimize = optimize }).module("ensign") }} }) });
     test_step.dependOn(&b.addRunArtifact(table_tests).step);
     const protocol_tests = b.addTest(.{ .name = "hull-protocol-tests", .filters = filters, .root_module = protocol });
     protocol_tests.root_module.addImport("shakedown", shakedown);
@@ -143,7 +152,8 @@ pub fn dev(b: *std.Build, tools: type) void {
     const properties = b.step("properties", "Run the check properties, in test binaries that build nothing of libghostty's");
     properties.dependOn(&b.addRunArtifact(protocol_tests).step);
     if (runner) runnerTests(b, hull, target, optimize, parts, filters, strand, shakedown, test_step, properties);
-    tools.preflight.addCi(b, p, .{ .tests = test_step, .fuzz_step = "properties" });
+    // both campaigns on the properties alone: a session over the tests would run libghostty's generators again
+    tools.preflight.addCi(b, p, .{ .tests = test_step, .fuzz_step = "properties", .hardened = .{ .fuzz_step = "properties" } });
 }
 
 /// The targets zplatform builds SDL3 for, as `windowed` reads them.
@@ -163,7 +173,7 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     const p = hull.builder;
     const protocol = hull.module("hull-protocol");
     // `dependency` fetches a lazy one itself: it ends this pass and runs the build again once it has it
-    const themes = themesTable(p, p.dependency("ghostty_themes", .{}), parts);
+    const themes = themesTable(p, p.dependency("ghostty_themes", .{}), p.dependency("ensign", toolsArgs(p, parts)).module("ensign"), parts);
     const deps: RunnerDeps = .{
         .ghostty = p.dependency("ghostty", ghosttyArgs(target, parts)),
         .zplatform = p.dependency("zplatform", .{ .target = target, .optimize = optimize }),
@@ -223,19 +233,24 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
 fn checkPackaged(b: *std.Build, bundler: *std.Build.Step.Compile, packaged: Packaged, name: []const u8, target: std.Build.ResolvedTarget, test_step: *std.Build.Step) void {
     const host = b.graph.host.result;
     const check = b.addRunArtifact(bundler);
-    check.addArgs(&.{ "--check", @tagName(target.result.os.tag) });
+    check.addArg("check");
+    if (target.result.os.tag == host.os.tag and target.result.cpu.arch == host.cpu.arch) {
+        check.addArg("--frame");
+        _ = check.addOutputFileArg2("frame.png", .{});
+    }
+    check.addArg(@tagName(target.result.os.tag));
     check.addDirectoryArg2(packaged.dir, .{});
     check.addArg(name);
-    if (target.result.os.tag == host.os.tag and target.result.cpu.arch == host.cpu.arch) _ = check.addOutputFileArg2("frame.png", .{});
     test_step.dependOn(&check.step);
 }
 
 // Ghostty's themes as hull's table, written by `tools/themes.zig` where hull is built from the folder Ghostty pins.
-fn themesTable(b: *std.Build, folder: *std.Build.Dependency, parts: Parts) std.Build.LazyPath {
+fn themesTable(b: *std.Build, folder: *std.Build.Dependency, ensign: *std.Build.Module, parts: Parts) std.Build.LazyPath {
     const tool = b.addExecutable(.{ .name = "hull-themes", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/themes.zig"),
         .target = b.graph.host,
         .optimize = parts.tools(),
+        .imports = &.{.{ .name = "ensign", .module = ensign }},
     }) });
     const run = b.addRunArtifact(tool);
     run.addDirectoryArg2(folder.path(""), .{});
@@ -269,6 +284,11 @@ const Parts = struct {
         return parts.mode orelse .safe;
     }
 };
+
+// The arguments of what the themes' tool and the bundler are built on: for the system hull is built on.
+fn toolsArgs(b: *std.Build, parts: Parts) struct { target: std.Build.ResolvedTarget, optimize: std.lang.Optimize } {
+    return .{ .target = b.graph.host, .optimize = parts.tools() };
+}
 
 // libghostty-vt's arguments, the same from hull's build and its development, so both name one library. No
 // SIMD: its paths are C++ (simdutf, highway) the static archive does not carry at this commit.

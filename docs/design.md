@@ -63,7 +63,8 @@ is the terminal it runs in, owned by the app. What is built is marked so; the re
 - **Windows:** the runner builds. The program runs on a pseudoconsole asked for passthrough, so the program's own
   bytes reach the terminal rather than the console host's redraw of them (which drops what it does not know,
   kitty pictures among them); a Windows too old for passthrough gets the redraw. The settings channel is conduit's
-  duplex pipe, inherited beside the pseudoconsole. Not yet run there.
+  duplex pipe, inherited beside the pseudoconsole. The example app runs there for a frame, packaged; its window has not been
+  opened there yet.
 
 ## Invariants
 

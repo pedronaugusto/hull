@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking.** hull takes strand 0.21.0 and aegis 0.7.0. A program that imports `hull-protocol` and strand itself moves its own
+  strand pin to 0.21.0 with it, so that its build holds one strand.
+- **Breaking.** The bundler is two commands with help and named options: `hull-bundle make [--icon ICON.png] OS HULL PROGRAM
+  hull.zon OUT DEPS.d`, with no `-` for an app without an icon, and `hull-bundle check [--frame FRAME.png] OS OUT NAME` for
+  `--check`. A build that packages through `addApp` changes nothing.
+- Pins conduit 0.16.0, ztypeset 0.4.1, zplatform 0.4.0, aperture 0.5.0 and ensign 0.7.0.
+
+### Removed
+
+- **Breaking.** `window.tabs` and `window.new_windows` in `hull.zon`, which hull read and never acted on: one that names
+  either is refused at its line. Delete the line.
+
 ## [0.1.2] - 2026-12-31
 
 ### Fixed

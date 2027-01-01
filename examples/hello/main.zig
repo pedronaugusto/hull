@@ -3,7 +3,7 @@ const std = @import("std");
 
 pub fn main(init: std.process.Init) !void {
     var buf: [256]u8 = undefined;
-    var out = std.Io.File.stdout().writer(init.io, &buf);
+    var out = std.Io.File.stdout().writerStreaming(init.io, &buf);
     try out.interface.writeAll("\x1b[2J\x1b[Hhello from inside hull\r\n");
     try out.interface.flush();
     var in_buf: [64]u8 = undefined;

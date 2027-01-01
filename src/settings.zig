@@ -130,7 +130,7 @@ pub const Settings = struct {
         };
         st.path = try std.Io.Dir.path.join(a, &.{ dir, "hull-settings.json" });
         const bytes = try input.read(io, st.path.?, a, input.settings_limit);
-        const saved = try @import("strand").json.parseLeaky(Saved, a, bytes, .{ .ignore_unknown_fields = true }, .{});
+        const saved = try @import("strand").json.parseLeaky(Saved, a, bytes, .{ .ignore_unknown_fields = true });
         if (saved.theme) |v| if (theme.byName(v) != null) {
             st.theme = v;
         };

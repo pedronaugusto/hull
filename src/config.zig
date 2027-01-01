@@ -17,8 +17,7 @@ pub const App = struct {
     terminal: Terminal = .{},
 };
 
-/// What hull's window allows. One window and nothing a terminal adds,
-/// unless the app asks.
+/// What hull's window allows. One window, and nothing a terminal adds.
 pub const Window = struct {
     /// The size the window opens at, in cells.
     cols: u16 = 100,
@@ -27,12 +26,6 @@ pub const Window = struct {
     /// The smallest the window may be, in cells.
     min_cols: u16 = 40,
     min_rows: u16 = 12,
-    /// Tabs, each its own program on its own terminal: off. An app that
-    /// wants them turns them on; the spike does not build them.
-    tabs: bool = false,
-    /// Whether ⌘N opens a second window of the same app: off. One program
-    /// per window either way.
-    new_windows: bool = false,
     /// The window closes, and the app quits, when the program ends.
     quit_with_program: bool = true,
     /// A title the program sets (OSC 0 or 2) is the window's: off, so the
@@ -236,7 +229,6 @@ test "parse an app" {
     try std.testing.expectEqualStrings("Example", app.name);
     try std.testing.expectEqual(@as(f32, 16), app.terminal.font_size);
     try std.testing.expectEqual(@as(u8, 80), app.terminal.background_opacity);
-    try std.testing.expect(!app.window.tabs);
 }
 
 test "any hull.zon parses or is refused, never crashes" {

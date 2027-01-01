@@ -1,7 +1,7 @@
 //! An app's bundle, made where the app is built:
 //!
-//!     hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir> <deps.d>
-//!     hull-bundle --check <os> <out-dir> <name> [<frame.png>]
+//!     hull-bundle make [--icon <icon.png>] <os> <hull> <program> <hull.zon> <out-dir> <deps.d>
+//!     hull-bundle check [--frame <frame.png>] <os> <out-dir> <name>
 //!
 //! The bundle is the app's, never hull's: its name, identifier and version
 //! come from the app's hull.zon. hull's runner is its executable, renamed to
@@ -15,41 +15,113 @@
 //! it, which need not be the one it is built on.
 const std = @import("std");
 const builtin = @import("builtin");
+const ensign = @import("ensign");
 const config = @import("config");
 
 const Io = std.Io;
 const Dir = Io.Dir;
 
+/// The system an app runs on, by Zig's name for it.
+const System = struct {
+    tag: std.Target.Os.Tag,
+
+    pub const ensign_value = .{ .contract = 1, .expected = "a system by Zig's name for it, such as macos", .parse = parse };
+
+    pub fn parse(bytes: []const u8) ?System {
+        return .{ .tag = std.meta.stringToEnum(std.Target.Os.Tag, bytes) orelse return null };
+    }
+
+    pub fn format(s: System, w: *Io.Writer) Io.Writer.Error!void {
+        try w.writeAll(@tagName(s.tag));
+    }
+};
+
+const Cli = struct {
+    command: union(enum) { make: Make, check: Check },
+
+    /// What a bundle is made from, and where.
+    const Make = struct {
+        icon: ?[]const u8 = null,
+        os: System,
+        runner: []const u8,
+        program: []const u8,
+        config: []const u8,
+        out: []const u8,
+        deps: []const u8,
+
+        pub const spec: ensign.Spec(@This()) = .{
+            .about = "Make an app's bundle",
+            .options = .{
+                .icon = .{ .value_name = "ICON.png", .hint = .file, .help = "A square PNG; the app has no icon of its own when not given" },
+                .os = .{ .positional = true, .help = "The system the app runs on" },
+                .runner = .{ .positional = true, .hint = .file, .help = "hull, built for that system" },
+                .program = .{ .positional = true, .hint = .file, .help = "The program inside" },
+                .config = .{ .positional = true, .hint = .file, .help = "The app's hull.zon" },
+                .out = .{ .positional = true, .hint = .directory, .help = "Where the bundle goes" },
+                .deps = .{ .positional = true, .hint = .file, .help = "Where the fonts hull.zon names are written, for the build" },
+            },
+        };
+    };
+
+    /// The bundle to check.
+    const Check = struct {
+        frame: ?[]const u8 = null,
+        os: System,
+        out: []const u8,
+        name: []const u8,
+
+        pub const spec: ensign.Spec(@This()) = .{
+            .about = "Check that a bundle is whole",
+            .options = .{
+                .frame = .{ .value_name = "FRAME.png", .hint = .file, .help = "Run the app too, and write a frame of it" },
+                .os = .{ .positional = true, .help = "The system the app runs on" },
+                .out = .{ .positional = true, .hint = .directory, .help = "Where the bundle is" },
+                .name = .{ .positional = true, .help = "The app's name" },
+            },
+        };
+    };
+
+    pub const spec: ensign.Spec(@This()) = .{ .name = "hull-bundle", .about = "Make a terminal program's app, or check one" };
+};
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const io = init.io;
-    const args = try init.minimal.args.toSlice(arena);
-    if (args.len > 1 and std.mem.eql(u8, args[1], "--check")) {
-        if (args.len < 5 or args.len > 6) return usage();
-        const at: Place = .{ .os = try system(args[2]), .out = args[3], .name = args[4] };
-        try check(io, arena, at);
-        if (args.len == 6) try runs(io, arena, at, args[5]);
-        return;
-    }
-    if (args.len != 8) return usage();
-    const zon = try Dir.cwd().readFileAllocOptions(io, args[4], arena, .limited(1 << 20), .of(u8), 0);
-    const app = switch (try config.parse(arena, arena, zon)) {
-        .app => |a| a,
-        .refused => |refusals| {
-            config.logRefusals(args[4], refusals);
-            return error.BadConfig;
+    switch (ensign.parseOrExit(Cli, init).command) {
+        .make => |m| {
+            const zon = try Dir.cwd().readFileAllocOptions(io, m.config, arena, .limited(1 << 20), .of(u8), 0);
+            const app = switch (try config.parse(arena, arena, zon)) {
+                .app => |a| a,
+                .refused => |refusals| {
+                    config.logRefusals(m.config, refusals);
+                    return error.BadConfig;
+                },
+            };
+            try bundle(io, arena, app, .{ .os = m.os.tag, .out = m.out, .name = app.name }, .{ .runner = m.runner, .program = m.program, .config = m.config, .icon = m.icon, .deps = m.deps });
         },
-    };
-    try bundle(io, arena, app, .{ .os = try system(args[1]), .out = args[6], .name = app.name }, .{ .runner = args[2], .program = args[3], .config = args[4], .icon = if (std.mem.eql(u8, args[5], "-")) null else args[5], .deps = args[7] });
+        .check => |c| {
+            const at: Place = .{ .os = c.os.tag, .out = c.out, .name = c.name };
+            try check(io, arena, at);
+            if (c.frame) |frame| try runs(io, arena, at, frame);
+        },
+    }
 }
 
-fn usage() error{Usage} {
-    std.log.err("usage: hull-bundle <os> <hull> <program> <hull.zon> <icon.png|-> <out-dir> <deps.d>  |  --check <os> <out-dir> <name> [<frame.png>]", .{});
-    return error.Usage;
-}
-
-fn system(name: []const u8) error{UnknownSystem}!std.Target.Os.Tag {
-    return std.meta.stringToEnum(std.Target.Os.Tag, name) orelse error.UnknownSystem;
+test "a bundle is made for the system named, its icon left out or given, and a system Zig does not know is refused" {
+    const gpa = std.testing.allocator;
+    const paths = [_][]const u8{ "hull", "hello", "app/hull.zon", "out", "fonts.d" };
+    for ([_]?[]const u8{ null, "icon.png" }) |icon| {
+        const given: []const []const u8 = if (icon) |path| &.{ "--icon", path } else &.{};
+        const args = try std.mem.concat(gpa, []const u8, &.{ &.{"make"}, given, &.{"windows"}, &paths });
+        defer gpa.free(args);
+        const cli = (try ensign.parse(Cli, gpa, args, .{})).parsed;
+        defer ensign.free(Cli, gpa, &cli);
+        const m = cli.command.make;
+        try std.testing.expectEqual(.windows, m.os.tag);
+        if (icon) |path| try std.testing.expectEqualStrings(path, m.icon.?) else try std.testing.expectEqual(null, m.icon);
+        for (paths, [_][]const u8{ m.runner, m.program, m.config, m.out, m.deps }) |want, got| try std.testing.expectEqualStrings(want, got);
+    }
+    try std.testing.expectError(error.InvalidValue, ensign.parse(Cli, gpa, &.{ "check", "winows", "out", "Hello" }, .{}));
 }
 
 /// A bundle: the system it is for, the folder it is in and the app's name. What it holds, where.
