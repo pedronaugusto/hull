@@ -19,6 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Whether the program talks on the channel is asked without reading the channel's queues, which its two tasks write
   meanwhile. ThreadSanitizer reported the read as a data race on Linux; its answer was right.
+- A program whose tasks cannot be started is ended, and its terminal closed, whatever output the terminal holds.
 
 ### Removed
 

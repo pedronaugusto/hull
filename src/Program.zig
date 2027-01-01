@@ -132,7 +132,7 @@ pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !vo
     errdefer if (parent_held) ends.?.parent.deinit(io);
 
     p.pty = try .open(gpa, io, .{ .rows = opts.size.rows, .cols = opts.size.cols, .x_pixel = opts.size.x_pixel, .y_pixel = opts.size.y_pixel, .console = .{ .passthrough = true } });
-    errdefer p.pty.close(io);
+    errdefer p.pty.close(io); // where no program was started
     p.child = try conduit.Child.spawn(gpa, io, .{
         .argv = opts.argv,
         .cwd = opts.cwd,
@@ -143,7 +143,7 @@ pub fn start(p: *Program, gpa: std.mem.Allocator, io: std.Io, opts: Options) !vo
         .descendants = .contain,
         .channel = if (ends) |*e| .{ .file = .of(e.child.borrow().*), .variable = hp.env_name } else null,
     });
-    errdefer p.child.deinit(io);
+    errdefer p.closeBoth();
     if (!is_windows) p.pty.closeSlave(io);
     if (ends) |*e| {
         p.channel = try openChannel(gpa, e.parent);
@@ -173,11 +173,18 @@ pub fn stop(p: *Program) void {
     if (p.term == null) p.term = end(p);
     p.tasks.cancel(io);
     if (p.channel) |*ch| closeChannel(p.gpa, io, ch);
-    p.child.deinit(io);
-    p.pty.close(io);
+    p.closeBoth();
     p.typed.deinit(p.gpa);
     p.gpa.free(p.room);
     p.* = undefined;
+}
+
+/// Ends the program where it runs on, and closes its terminal, once no task reads that. The terminal goes first on
+/// POSIX: macOS holds a program in its exit while its terminal holds output. Windows closes a console after its program.
+fn closeBoth(p: *Program) void {
+    if (!is_windows) p.pty.close(p.io);
+    p.child.deinit(p.io);
+    if (is_windows) p.pty.close(p.io);
 }
 
 fn end(p: *Program) ?conduit.Term {
@@ -450,6 +457,33 @@ test "what is typed reaches the program whole and in order once it reads" {
     try awaitOutput(&p, "xxend", &seen);
 }
 
+// Holds the call it is at until the program has written.
+const Written = struct {
+    dir: *const std.Io.Dir,
+    seen: anyerror!void = {},
+    hook: @import("shakedown").Hook = .{ .run = hold },
+
+    fn hold(hook: *@import("shakedown").Hook, io: std.Io) void {
+        const written: *Written = @fieldParentPtr("hook", hook);
+        written.seen = written.wait(io);
+    }
+
+    fn wait(written: *const Written, io: std.Io) !void {
+        const pause: aegis.units.Duration(.millisecond, u64) = .fromRaw(1);
+        for (0..10_000) |_| {
+            written.dir.access(io, "written", .{}) catch |err| switch (err) {
+                error.FileNotFound => {
+                    try io.sleep(pause.toIoDuration(), .awake);
+                    continue;
+                },
+                else => |e| return e,
+            };
+            return;
+        }
+        return error.NothingWritten;
+    }
+};
+
 test "where a task cannot be started nothing of the program's is left running" {
     if (is_windows) return error.SkipZigTest;
     const shakedown = @import("shakedown");
@@ -457,22 +491,30 @@ test "where a task cannot be started nothing of the program's is left running" {
     var env: std.process.Environ.Map = .init(gpa);
     defer env.deinit();
     try env.put("PATH", "/usr/bin:/bin");
-    // each task refused in turn, until none is
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try tmp.dir.realPathFileAlloc(std.testing.io, ".", gpa);
+    defer gpa.free(directory);
+    try env.put("DIRECTORY", directory);
+    // each task refused in turn, until none is, with the program's output on the terminal each time
     for (1..100) |nth| {
+        var written: Written = .{ .dir = &tmp.dir };
         const n: u32 = @intCast(nth); // safe: below 100
         const io = try shakedown.FaultIo.init(gpa, std.testing.io, .{ .plan = &.{
-            .{ .at = .{ .nth = .{ .call = .groupConcurrent, .n = n } }, .fault = .{ .fail = error.ConcurrencyUnavailable } },
+            .{ .at = .{ .nth = .{ .call = .groupConcurrent, .n = n } }, .fault = .{ .call = .{ .hook = &written.hook, .then = &.{ .fail = error.ConcurrencyUnavailable } } } },
         } });
         defer io.deinit();
         var p: Program = undefined;
         p.tasks = .init;
-        if (p.start(gpa, io.io(), .{ .argv = &.{ "/bin/sh", "-c", "while :; do echo busy; done" }, .environ = &env, .size = .{ .rows = 24, .cols = 80 } })) |_| {
+        if (p.start(gpa, io.io(), .{ .argv = &.{ "/bin/sh", "-c", "echo busy; : > \"$DIRECTORY/written\"; while :; do echo busy; done" }, .environ = &env, .size = .{ .rows = 24, .cols = 80 } })) |_| {
             p.stop();
             // its four tasks were refused before it
             return std.testing.expect(n > 4);
         } else |err| {
             try std.testing.expectEqual(error.ConcurrencyUnavailable, err);
+            try written.seen;
             try std.testing.expectEqual(null, p.tasks.token.load(.acquire));
+            try tmp.dir.deleteFile(std.testing.io, "written");
         }
     }
     return error.NeverStarted;
