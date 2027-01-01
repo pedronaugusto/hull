@@ -234,7 +234,9 @@ pub fn hear(p: *Program, buf: []u8) usize {
 
 /// Whether the program has a channel to talk on.
 pub fn talks(p: *const Program) bool {
-    return p.channel != null;
+    // Asked by address: `!= null` may copy the channel whole, while its tasks write its queues.
+    _ = &(p.channel orelse return false);
+    return true;
 }
 
 /// One line for the program, whole: false, and nothing sent, when the program has no channel or has left more than

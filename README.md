@@ -8,7 +8,7 @@ hull packages a terminal program as a desktop app. The program runs on a pseudo-
 - Settings a program can read and change while it runs, over `hull-protocol`.
 - A bundle made from the app's own build with `addApp`.
 
-Status: **0.1.2**. CI runs its tests in Debug on Linux on every push. Before a release they run in ReleaseSafe on
+CI runs its tests in Debug on Linux on every push. Before a release they run in ReleaseSafe on
 Linux, macOS and Windows, and in ReleaseFast on Linux. Once a week they run in Debug on macOS, Windows and arm64
 Linux too, and on arm64 Windows in ReleaseSafe; SDL3, HarfBuzz and libghostty-vt take longer to compile there than a
 push's job has. The tests whose program is a shell script do not run on Windows; the example app, packaged, does. The

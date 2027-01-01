@@ -168,6 +168,15 @@ fn windowed(t: std.Target) bool {
     };
 }
 
+/// Whether this build is ThreadSanitizer's run of the tests (`bay dev hardened-tsan`), which preflight makes with an
+/// option it declares in `addCi`, after the steps are made.
+fn sanitizesThreads(b: *std.Build) bool {
+    return switch (b.user_input_options.get("ci-tsan") orelse return false) {
+        .scalar => |given| std.mem.eql(u8, given, "true"),
+        else => false,
+    };
+}
+
 /// The runner's units, the properties of hull.zon, and an example app packaged through `addApp` and checked.
 fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, parts: Parts, filters: []const []const u8, strand: *std.Build.Module, shakedown: *std.Build.Module, test_step: *std.Build.Step, properties: *std.Build.Step) void {
     const p = hull.builder;
@@ -186,6 +195,8 @@ fn runnerTests(b: *std.Build, hull: *std.Build.Dependency, target: std.Build.Res
     const units = b.addTest(.{ .name = "hull-tests", .filters = filters, .root_module = runnerModule(p, target, optimize, protocol, strand, themes, deps) });
     // The properties of hull.zon: shakedown, in the development graph alone.
     units.root_module.addImport("shakedown", shakedown);
+    // ThreadSanitizer's run is given the one report it leaves out, by library and with its reason.
+    if (sanitizesThreads(b)) units.root_module.addCSourceFile(.{ .file = p.path("src/testing/thread_sanitizer.c"), .flags = &.{ "-Wall", "-Wextra" } });
     test_step.dependOn(&b.addRunArtifact(units).step);
 
     // The keys script's, hull.zon's and the PNG reader's properties again, in a binary that reads libghostty's

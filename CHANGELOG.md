@@ -15,6 +15,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--check`. A build that packages through `addApp` changes nothing.
 - Pins conduit 0.16.0, ztypeset 0.4.1, zplatform 0.4.0, aperture 0.5.0 and ensign 0.7.0.
 
+### Fixed
+
+- Whether the program talks on the channel is asked without reading the channel's queues, which its two tasks write
+  meanwhile. ThreadSanitizer reported the read as a data race on Linux; its answer was right.
+
 ### Removed
 
 - **Breaking.** `window.tabs` and `window.new_windows` in `hull.zon`, which hull read and never acted on: one that names
