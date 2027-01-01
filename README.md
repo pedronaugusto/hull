@@ -21,7 +21,7 @@ runs the protocol's tests on FreeBSD's kernel and on riscv64 Linux's.
 ## Install
 
 Requires Zig 0.17.1, and Xcode or its command line tools for a macOS target. Fetch with
-`zig fetch --save "git+https://github.com/pedronaugusto/hull#v0.1.2"`, then package the program from its own build
+`zig fetch --save "git+https://github.com/pedronaugusto/hull#v0.2.0"`, then package the program from its own build
 with `addApp`, below. hull's window, its terminal and its type are lazy dependencies, fetched by the first build that makes an app
 and by none that only speaks `hull-protocol` (`.runner = false`).
 

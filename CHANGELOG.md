@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Changed
 
 - **Breaking.** hull takes strand 0.21.0 and aegis 0.7.0. A program that imports `hull-protocol` and strand itself moves its own
@@ -13,7 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking.** The bundler is two commands with help and named options: `hull-bundle make [--icon ICON.png] OS HULL PROGRAM
   hull.zon OUT DEPS.d`, with no `-` for an app without an icon, and `hull-bundle check [--frame FRAME.png] OS OUT NAME` for
   `--check`. A build that packages through `addApp` changes nothing.
-- Pins conduit 0.16.0, ztypeset 0.4.1, zplatform 0.4.0, aperture 0.5.0 and ensign 0.7.0.
+- Pins conduit 0.16.0, ztypeset 0.4.1, zplatform 0.4.0, aperture 0.5.0 and ensign 0.7.0; developed on preflight 0.28.1.
 
 ### Fixed
 
@@ -78,7 +80,8 @@ The first release.
   `hull-protocol` alone, and asking for the runner there stops the build naming why. A macOS target builds on a Mac, for
   either architecture, with Apple's SDK as `xcrun` finds it.
 
-[Unreleased]: https://github.com/pedronaugusto/hull/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/pedronaugusto/hull/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/pedronaugusto/hull/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/pedronaugusto/hull/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/pedronaugusto/hull/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/pedronaugusto/hull/releases/tag/v0.1.0
